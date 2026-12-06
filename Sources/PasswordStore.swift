@@ -99,6 +99,13 @@ final class PasswordStore {
     private var cachedKey: SecureBytes?
     private var lockTimer: Timer?
 
+    /// SHA-256 of the bytes this instance last read or wrote; nil when it knows of no
+    /// file. Every write checks the disk still holds exactly this, so a second Rocket
+    /// (or a setup racing a vault that just appeared) is refused instead of written over.
+    private var diskDigest: Data?
+    private var operationRunning = false
+    private var pendingOperations: [() -> Void] = []
+
     init(fileURL: URL = PasswordStore.defaultFileURL,
          enclave: EnclaveProvider = SecureEnclaveProvider(),
          authenticator: Authenticator = LocalAuthenticator(),
@@ -152,8 +159,9 @@ final class PasswordStore {
             return
         }
         loaded = true
-        guard let data = try? Data(contentsOf: fileURL),
-              let decoded = try? VaultCrypto.decode(VaultFile.self, from: data) else {
+        let data = try? Data(contentsOf: fileURL)
+        diskDigest = data.map(Self.digest)
+        guard let data, let decoded = try? VaultCrypto.decode(VaultFile.self, from: data) else {
             needsRestore = true
             return
         }
@@ -179,6 +187,10 @@ final class PasswordStore {
     /// The gated wrap is made and opened (one authentication) before anything is
     /// written: a vault that could never be unlocked must not be saved.
     func setUp(completion: @escaping (Result<String, VaultError>) -> Void) {
+        exclusively(completion) { done in self.performSetUp(completion: done) }
+    }
+
+    private func performSetUp(completion: @escaping (Result<String, VaultError>) -> Void) {
         load()
         guard enclave.isAvailable else { completion(.failure(.enclaveUnavailable)); return }
         // Creating a vault must never be able to replace one. The file check is the
@@ -218,7 +230,7 @@ final class PasswordStore {
                                 completion(.failure(error))
                             case .success(let sealed):
                                 do {
-                                    try self.write(sealed)
+                                    try self.write(sealed, replacing: nil)
                                 } catch {
                                     completion(.failure(Self.wrap(error)))
                                     return
@@ -358,6 +370,12 @@ final class PasswordStore {
     func mutate<T>(reason: String,
                    _ body: @escaping (inout VaultIndex, inout VaultSecrets) throws -> T,
                    completion: @escaping (Result<T, VaultError>) -> Void) {
+        exclusively(completion) { done in self.performMutate(reason: reason, body, completion: done) }
+    }
+
+    private func performMutate<T>(reason: String,
+                                  _ body: @escaping (inout VaultIndex, inout VaultSecrets) throws -> T,
+                                  completion: @escaping (Result<T, VaultError>) -> Void) {
         obtainVaultKey(reason: reason) { [weak self] result in
             guard let self else { return }
             switch result {
@@ -503,6 +521,10 @@ final class PasswordStore {
     // MARK: Recovery
 
     func replaceRecoveryKey(completion: @escaping (Result<String, VaultError>) -> Void) {
+        exclusively(completion) { done in self.performReplaceRecoveryKey(completion: done) }
+    }
+
+    private func performReplaceRecoveryKey(completion: @escaping (Result<String, VaultError>) -> Void) {
         obtainVaultKey(reason: "change your Rocket Passwords recovery key") { [weak self] result in
             guard let self else { return }
             switch result {
@@ -545,13 +567,17 @@ final class PasswordStore {
     /// creates fresh enclave keys, and rewrites every wrap. The recovery key itself is
     /// kept, so the same paper still works afterwards.
     func restore(recoveryKey: String, completion: @escaping (Result<Void, VaultError>) -> Void) {
+        exclusively(completion) { done in self.performRestore(recoveryKey: recoveryKey, completion: done) }
+    }
+
+    private func performRestore(recoveryKey: String, completion: @escaping (Result<Void, VaultError>) -> Void) {
         guard enclave.isAvailable else { completion(.failure(.enclaveUnavailable)); return }
         guard let bytes = RecoveryKey.normalize(recoveryKey) else {
             completion(.failure(.wrongRecoveryKey))
             return
         }
         let iterations = recoveryIterations
-        onQueue({ () -> (VaultFile, SymmetricKey, SymmetricKey, VaultIndex) in
+        onQueue({ () -> (VaultFile, SymmetricKey, SymmetricKey, VaultIndex, Data) in
             guard let data = try? Data(contentsOf: self.fileURL),
                   let existing = try? VaultCrypto.decode(VaultFile.self, from: data) else {
                 throw VaultError.corrupt
@@ -573,13 +599,13 @@ final class PasswordStore {
             let rebuilt = try self.makeFile(vaultKey: vaultKey, indexKey: restoredIndexKey,
                                             recoveryKeyBytes: bytes, index: index, secrets: secrets,
                                             iterations: iterations, keeping: existing.recovery)
-            return (rebuilt, vaultKey, restoredIndexKey, index)
+            return (rebuilt, vaultKey, restoredIndexKey, index, Self.digest(data))
         }, then: { [weak self] prepared in
             guard let self else { return }
             switch prepared {
             case .failure(let error):
                 completion(.failure(error))
-            case .success(let (draft, vaultKey, restoredIndexKey, index)):
+            case .success(let (draft, vaultKey, restoredIndexKey, index, readDigest)):
                 self.authenticator.authenticate(reason: "restore Rocket Passwords on this Mac") { authResult in
                     switch authResult {
                     case .failure(let error):
@@ -596,7 +622,7 @@ final class PasswordStore {
                                 completion(.failure(error))
                             case .success(let sealed):
                                 do {
-                                    try self.write(sealed)
+                                    try self.write(sealed, replacing: readDigest)
                                 } catch {
                                     completion(.failure(Self.wrap(error)))
                                     return
@@ -618,16 +644,70 @@ final class PasswordStore {
 
     // MARK: Disk
 
+    /// Writes only over the bytes this instance expects, `diskDigest` unless a caller
+    /// read the file itself (restore) or expects none (setup). The check and the write
+    /// happen under an exclusive lock on a sibling file, so two Rocket processes cannot
+    /// both pass the check and then overwrite each other.
     private func write(_ file: VaultFile) throws {
+        try write(file, replacing: diskDigest)
+    }
+
+    private func write(_ file: VaultFile, replacing expected: Data?) throws {
+        let data: Data
         do {
             let directory = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(file)
+            data = try JSONEncoder().encode(file)
+        } catch {
+            throw VaultError.io(error)
+        }
+        let lockPath = fileURL.path + ".lock"
+        let lock = open(lockPath, O_CREAT | O_RDWR | O_EXLOCK | O_CLOEXEC, 0o600)
+        guard lock >= 0 else { throw VaultError.io(POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)) }
+        defer { close(lock) }
+        let onDisk = (try? Data(contentsOf: fileURL)).map(Self.digest)
+        guard onDisk == expected else {
+            // Someone else's version is on disk. Forget ours so the next read takes theirs.
+            reloadFromDisk()
+            throw VaultError.changedElsewhere
+        }
+        do {
             try data.write(to: fileURL, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
         } catch {
             throw VaultError.io(error)
         }
+        diskDigest = Self.digest(data)
+    }
+
+    private func reloadFromDisk() {
+        loaded = false
+        file = nil
+        indexKey = nil
+        index = VaultIndex()
+        needsRestore = false
+        diskDigest = nil
+        NotificationCenter.default.post(name: .passwordsDidChange, object: self)
+    }
+
+    private static func digest(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
+
+    /// One vault operation at a time. Each reads `file` and `index` when it starts and
+    /// writes a successor at the end; two in flight meant the later write discarded the
+    /// earlier one while both reported success, and a save overlapping a recovery-key
+    /// rotation put the old key back.
+    private func exclusively<T>(_ completion: @escaping (Result<T, VaultError>) -> Void,
+                                _ operation: @escaping (@escaping (Result<T, VaultError>) -> Void) -> Void) {
+        let run = { [weak self] in
+            guard let self else { return }
+            self.operationRunning = true
+            operation { result in
+                self.operationRunning = false
+                if !self.pendingOperations.isEmpty { self.pendingOperations.removeFirst()() }
+                completion(result)
+            }
+        }
+        if operationRunning { pendingOperations.append(run) } else { run() }
     }
 
     private static func wrap(_ error: Error) -> VaultError {

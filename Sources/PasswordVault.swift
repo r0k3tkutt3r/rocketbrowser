@@ -61,6 +61,7 @@ enum VaultError: LocalizedError {
     case corrupt
     case tampered
     case legacyFormat
+    case changedElsewhere
     case wrongRecoveryKey
     case enclave(Error)
     case io(Error)
@@ -75,6 +76,7 @@ enum VaultError: LocalizedError {
         case .authenticationFailed(let error): return error?.localizedDescription ?? "Authentication failed."
         case .corrupt: return "The password vault is damaged."
         case .tampered: return "The password vault was changed outside Rocket, so nothing was opened or saved. Restore it with your recovery key."
+        case .changedElsewhere: return "Rocket Passwords was changed by another Rocket window or process. Nothing was saved; try again."
         case .legacyFormat: return "This vault is in the first Rocket Passwords format, which can't prove which site each password belongs to, so Rocket won't open it."
         case .wrongRecoveryKey: return "That recovery key doesn't open this vault."
         case .enclave(let error): return "Secure Enclave error: \(error.localizedDescription)"
