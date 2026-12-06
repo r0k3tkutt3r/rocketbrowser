@@ -524,42 +524,79 @@ final class PasswordStore {
         exclusively(completion) { done in self.performReplaceRecoveryKey(completion: done) }
     }
 
+    /// A new recovery key alone would not revoke the old one: it wrapped the same K,
+    /// so the old key plus any older copy of the file (a Time Machine backup) yielded K,
+    /// and K opened today's file, passwords saved after the rotation included. So the
+    /// rotation re-keys the vault: fresh K and Ki, everything re-sealed under them.
+    /// Wrapping a new K for Touch ID needs an authenticated context, so this always
+    /// prompts, even while a cached key would otherwise do.
     private func performReplaceRecoveryKey(completion: @escaping (Result<String, VaultError>) -> Void) {
-        obtainVaultKey(reason: "change your Rocket Passwords recovery key") { [weak self] result in
+        load()
+        guard let file, !needsRestore else {
+            completion(.failure(needsRestore ? .enclaveKeyUnusable : .notSetUp))
+            return
+        }
+        let currentIndex = index
+        let recoveryKey = RecoveryKey.generate()
+        let iterations = recoveryIterations
+        authenticator.authenticate(reason: "change your Rocket Passwords recovery key") { [weak self] result in
             guard let self else { return }
-            switch result {
-            case .failure(let error):
-                completion(.failure(error))
-            case .success(let key):
-                guard let file = self.file else { completion(.failure(.notSetUp)); return }
-                let recoveryKey = RecoveryKey.generate()
-                let iterations = self.recoveryIterations
-                self.onQueue({ () -> VaultFile in
-                    var updated = file
-                    updated.recovery = try VaultCrypto.sealRecovery(
-                        key, recoveryKeyBytes: RecoveryKey.normalize(recoveryKey)!, iterations: iterations)
-                    updated.recoveryCheck = try VaultCrypto.sealRecoveryCheck(for: updated.recovery, key: key)
-                    updated.modified = Date()
-                    return updated
-                }, then: { outcome in
-                    switch outcome {
-                    case .failure(let error):
-                        completion(.failure(error))
-                    case .success(let updated):
-                        // On main, so nothing can overwrite the new wrap with a stale
-                        // snapshot afterwards. A rotation the user was told is
-                        // irreversible must not be the thing that silently didn't happen.
-                        do {
-                            try self.write(updated)
-                        } catch {
-                            completion(.failure(Self.wrap(error)))
-                            return
-                        }
-                        self.file = updated
-                        completion(.success(recoveryKey))
-                    }
-                })
+            guard case .success(let context) = result else {
+                if case .failure(let error) = result { completion(.failure(error)) }
+                return
             }
+            self.onQueue({ () -> (VaultFile, SymmetricKey, SymmetricKey) in
+                let oldKey: SymmetricKey
+                do {
+                    oldKey = try VaultCrypto.unwrapGated(file.gated, enclave: self.enclave, context: context)
+                } catch VaultError.corrupt {
+                    throw VaultError.tampered
+                }
+                var secretsData = try VaultCrypto.open(file.secrets, key: oldKey, aad: VaultAAD.secrets)
+                defer { secretsData.resetBytes(in: 0..<secretsData.count) }
+                let secrets = try VaultCrypto.decode(VaultSecrets.self, from: secretsData)
+                guard secrets.sealedIndex == currentIndex.withoutUsage else { throw VaultError.tampered }
+
+                let newKey = SymmetricKey(size: .bits256)
+                let newIndexKey = SymmetricKey(size: .bits256)
+                var updated = file
+                updated.silent = try VaultCrypto.wrap(newIndexKey, blob: file.silent.keyBlob,
+                                                      enclave: self.enclave, aad: VaultAAD.silent)
+                updated.indexKeyUnderVaultKey = try VaultCrypto.seal(newIndexKey.withUnsafeBytes { Data($0) },
+                                                                     key: newKey, aad: VaultAAD.indexKey)
+                updated.index = try VaultCrypto.seal(try VaultCrypto.encode(currentIndex),
+                                                     key: newIndexKey, aad: VaultAAD.index)
+                var newSecrets = try VaultCrypto.encode(secrets)
+                defer { newSecrets.resetBytes(in: 0..<newSecrets.count) }
+                updated.secrets = try VaultCrypto.seal(newSecrets, key: newKey, aad: VaultAAD.secrets)
+                updated.recovery = try VaultCrypto.sealRecovery(
+                    newKey, recoveryKeyBytes: RecoveryKey.normalize(recoveryKey)!, iterations: iterations)
+                updated.recoveryCheck = try VaultCrypto.sealRecoveryCheck(for: updated.recovery, key: newKey)
+                updated.modified = Date()
+                return (try self.sealingGatedWrap(of: updated, vaultKey: newKey, context: context), newKey, newIndexKey)
+            }, then: { outcome in
+                switch outcome {
+                case .failure(let error):
+                    if case .tampered = error { self.requireRestore() }
+                    completion(.failure(error))
+                case .success(let (updated, newKey, newIndexKey)):
+                    // On main, so nothing can overwrite the new wrap with a stale
+                    // snapshot afterwards. A rotation the user was told is
+                    // irreversible must not be the thing that silently didn't happen.
+                    do {
+                        try self.write(updated)
+                    } catch {
+                        completion(.failure(Self.wrap(error)))
+                        return
+                    }
+                    self.file = updated
+                    self.indexKey = newIndexKey
+                    self.cachedKey?.wipe()
+                    self.cachedKey = nil
+                    self.cache(newKey)
+                    completion(.success(recoveryKey))
+                }
+            })
         }
     }
 
