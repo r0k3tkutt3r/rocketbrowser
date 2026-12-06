@@ -263,7 +263,7 @@ enum PasswordFlows {
                                           from window: NSWindow?, csv url: URL?) {
         ensureSetUp(from: window) { ready in
             guard ready else { return }
-            PasswordStore.shared.mutate(reason: reason, { index, secrets -> (Int, Int, Int) in
+            PasswordStore.shared.mutate(reason: reason, { index, secrets -> PasswordImport.MergePlan in
                 let plan = PasswordImport.merge(parsed.credentials, into: index.entries) { secrets[$0]?.password }
                 for (entry, credential) in plan.updates {
                     guard let position = index.entries.firstIndex(where: { $0.id == entry.id }) else { continue }
@@ -271,8 +271,12 @@ enum PasswordFlows {
                     if index.entries[position].url == nil { index.entries[position].url = credential.url }
                     if index.entries[position].title == nil { index.entries[position].title = credential.title }
                     let old = secrets[entry.id]
+                    // An import cannot know which password is current, so the one it
+                    // replaces stays in the notes instead of disappearing.
+                    let replaced = old.map { "Password before import on \(Date().formatted(date: .abbreviated, time: .omitted)): \($0.password)" }
+                    let notes = [credential.notes ?? old?.notes, replaced].compactMap { $0 }.joined(separator: "\n\n")
                     secrets[entry.id] = PasswordSecret(password: credential.password,
-                                                       notes: credential.notes ?? old?.notes,
+                                                       notes: notes.isEmpty ? nil : notes,
                                                        otpAuth: credential.otpAuth ?? old?.otpAuth)
                 }
                 for credential in plan.additions {
@@ -282,15 +286,23 @@ enum PasswordFlows {
                     secrets[entry.id] = PasswordSecret(password: credential.password,
                                                        notes: credential.notes, otpAuth: credential.otpAuth)
                 }
-                return (plan.additions.count, plan.updates.count, plan.skipped)
+                return plan
             }, completion: { result in
                 switch result {
                 case .failure(let error):
                     present(error, in: window)
-                case .success(let (added, updated, skipped)):
+                case .success(let plan):
                     let alert = NSAlert()
                     alert.messageText = "Import Finished"
-                    var parts = ["Imported \(added)", "updated \(updated)", "skipped \(skipped) duplicate\(skipped == 1 ? "" : "s")"]
+                    let skipped = plan.skipped
+                    var parts = ["Imported \(plan.additions.count)"]
+                    if !plan.updates.isEmpty {
+                        parts.append("updated \(plan.updates.count) (each old password is kept in that entry's notes)")
+                    }
+                    if plan.keptSeparately > 0 {
+                        parts.append("\(plan.keptSeparately) kept as separate entries because the same account had another password")
+                    }
+                    parts.append("skipped \(skipped) exact duplicate\(skipped == 1 ? "" : "s")")
                     if parsed.unreadableRows > 0 { parts.append("\(parsed.unreadableRows) row\(parsed.unreadableRows == 1 ? "" : "s") unreadable") }
                     guard let url else {
                         alert.informativeText = parts.joined(separator: ", ") + "."

@@ -106,13 +106,14 @@ enum PasswordImport {
             }
             guard passwordColumn < row.count,
                   !row[passwordColumn].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { unreadable += 1; continue }
-            let rawURL = value("url")
+            let rawURL = value("url").map { undefused($0) }
             guard let (host, url) = site(from: rawURL, title: value("title")) else { unreadable += 1; continue }
             credentials.append(ImportedCredential(
                 host: host, url: url,
-                username: value("username") ?? "",
+                username: value("username").map { undefused($0, usernameColumn: true) } ?? "",
                 password: row[passwordColumn],
-                title: value("title"), notes: value("notes"), otpAuth: value("otpauth")))
+                title: value("title").map { undefused($0) }, notes: value("notes").map { undefused($0) },
+                otpAuth: value("otpauth").map { undefused($0) }))
         }
         return ImportResult(credentials: credentials, unreadableRows: unreadable)
     }
@@ -132,40 +133,51 @@ enum PasswordImport {
         var additions: [ImportedCredential] = []
         var updates: [(entry: PasswordEntry, credential: ImportedCredential)] = []
         var skipped = 0
+        /// Additions that are a second, different password for an account already
+        /// saved or already in the file. Kept as their own entries rather than
+        /// overwriting, because an import cannot tell which one is current.
+        var keptSeparately = 0
     }
 
-    /// Same site + username + password → skipped; same site + username, new password →
-    /// update; anything else → add. Repeats inside the file collapse the same way.
+    /// Nothing is dropped. An exact repeat (same site, username and password) is
+    /// skipped. The first different password for a saved account updates it, and the
+    /// apply step keeps the old one in the notes. Any further different password for
+    /// the same account, in the file or against what is saved, becomes its own entry.
+    /// File order never decides which password survives.
     static func merge(_ credentials: [ImportedCredential], into existing: [PasswordEntry],
                       passwordFor: (UUID) -> String?) -> MergePlan {
         var plan = MergePlan()
-        var seen: [String: Int] = [:]           // key → index into plan.additions
+        var known: [String: Set<String>] = [:]   // account key → passwords already handled
         var updated: Set<UUID> = []
         for credential in credentials {
             let key = "\(SiteMatcher.displayHost(credential.host))\u{0}\(credential.username)"
-            if let match = existing.first(where: {
+            let match = existing.first(where: {
                 SiteMatcher.isExact(entryHost: $0.host, pageHost: credential.host) && $0.username == credential.username
-            }) {
-                if passwordFor(match.id) == credential.password || updated.contains(match.id) {
-                    plan.skipped += 1
-                } else {
-                    plan.updates.append((match, credential))
-                    updated.insert(match.id)
-                }
+            })
+            if known[key] == nil, let match, let saved = passwordFor(match.id) { known[key] = [saved] }
+            if known[key]?.contains(credential.password) == true {
+                plan.skipped += 1
                 continue
             }
-            if let position = seen[key] {
-                if plan.additions[position].password == credential.password {
-                    plan.skipped += 1
-                } else {
-                    plan.additions[position] = credential
-                }
-                continue
+            let isFirstForAccount = known[key] == nil
+            known[key, default: []].insert(credential.password)
+            if let match, !updated.contains(match.id) {
+                plan.updates.append((match, credential))
+                updated.insert(match.id)
+            } else {
+                plan.additions.append(credential)
+                if !isFirstForAccount { plan.keptSeparately += 1 }
             }
-            seen[key] = plan.additions.count
-            plan.additions.append(credential)
         }
         return plan
+    }
+
+    /// Export puts a `'` in front of text a spreadsheet would run as a formula
+    /// (`PasswordExport.defuse`); this takes it off again so the round trip is exact.
+    static func undefused(_ text: String, usernameColumn: Bool = false) -> String {
+        guard text.hasPrefix("'"), let next = text.dropFirst().first else { return text }
+        let formulaStarts: String = usernameColumn ? "=" : "=+-@\t\r"
+        return formulaStarts.contains(next) ? String(text.dropFirst()) : text
     }
 }
 
