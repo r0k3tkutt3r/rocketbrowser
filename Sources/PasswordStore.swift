@@ -82,7 +82,8 @@ final class PasswordStore {
 
     /// Seconds an unlocked vault key stays cached; 0 means every operation authenticates.
     var lockAfter: TimeInterval {
-        didSet { if lockAfter <= 0 { lockNow() } }
+        // A shorter setting applies to a key already cached, not just the next one.
+        didSet { if lockAfter <= 0 { lockNow() } else if cachedKey != nil { touchLockTimer() } }
     }
     /// PBKDF2 work factor for the recovery wrap. Harnesses lower it.
     var recoveryIterations = VaultCrypto.recoveryIterations
@@ -98,6 +99,7 @@ final class PasswordStore {
 
     private var cachedKey: SecureBytes?
     private var lockTimer: Timer?
+    private var lockGeneration = 0
 
     /// SHA-256 of the bytes this instance last read or wrote; nil when it knows of no
     /// file. Every write checks the disk still holds exactly this, so a second Rocket
@@ -192,6 +194,7 @@ final class PasswordStore {
 
     private func performSetUp(completion: @escaping (Result<String, VaultError>) -> Void) {
         load()
+        let generation = lockGeneration
         guard enclave.isAvailable else { completion(.failure(.enclaveUnavailable)); return }
         // Creating a vault must never be able to replace one. The file check is the
         // load-bearing half: an in-memory `file == nil` can also mean "this instance
@@ -239,7 +242,7 @@ final class PasswordStore {
                                 self.indexKey = newIndexKey
                                 self.index = VaultIndex()
                                 self.needsRestore = false
-                                self.cache(vaultKey)
+                                self.cache(vaultKey, unlockedSince: generation)
                                 NotificationCenter.default.post(name: .passwordsDidChange, object: self)
                                 completion(.success(recoveryKey))
                             }
@@ -306,6 +309,7 @@ final class PasswordStore {
             completion(.success(cachedKey.symmetricKey))
             return
         }
+        let generation = lockGeneration
         authenticator.authenticate(reason: reason) { [weak self] result in
             guard let self else { return }
             switch result {
@@ -321,7 +325,7 @@ final class PasswordStore {
                         throw VaultError.tampered
                     }
                 }, then: { unwrapped in
-                    if case .success(let key) = unwrapped { self.cache(key) }
+                    if case .success(let key) = unwrapped { self.cache(key, unlockedSince: generation) }
                     if case .failure(.tampered) = unwrapped { self.requireRestore() }
                     completion(unwrapped)
                 })
@@ -334,8 +338,11 @@ final class PasswordStore {
         NotificationCenter.default.post(name: .passwordsDidChange, object: self)
     }
 
-    private func cache(_ key: SymmetricKey) {
-        guard lockAfter > 0 else { return }
+    /// `since` is `lockGeneration` from before the authentication that produced `key`.
+    /// A lock in between (sleep, screen lock, Lock Now) means this unlock belongs to a
+    /// session that has ended: the operation may finish, but the key is not kept.
+    private func cache(_ key: SymmetricKey, unlockedSince generation: Int) {
+        guard lockAfter > 0, generation == lockGeneration else { return }
         cachedKey?.wipe()
         cachedKey = SecureBytes(key)
         touchLockTimer()
@@ -355,6 +362,7 @@ final class PasswordStore {
     }
 
     func lockNow() {
+        lockGeneration += 1
         lockTimer?.invalidate()
         lockTimer = nil
         cachedKey?.wipe()
@@ -539,6 +547,7 @@ final class PasswordStore {
         let currentIndex = index
         let recoveryKey = RecoveryKey.generate()
         let iterations = recoveryIterations
+        let generation = lockGeneration
         authenticator.authenticate(reason: "change your Rocket Passwords recovery key") { [weak self] result in
             guard let self else { return }
             guard case .success(let context) = result else {
@@ -591,9 +600,10 @@ final class PasswordStore {
                     }
                     self.file = updated
                     self.indexKey = newIndexKey
+                    // The old K must not outlive the rotation either way.
                     self.cachedKey?.wipe()
                     self.cachedKey = nil
-                    self.cache(newKey)
+                    self.cache(newKey, unlockedSince: generation)
                     completion(.success(recoveryKey))
                 }
             })
