@@ -2,80 +2,68 @@ import Foundation
 
 /// Which saved accounts belong to which page. A saved `accounts.google.com` login is
 /// offered on `mail.google.com` (same registrable domain), never on
-/// `google.com.evil.io`.
+/// `google.com.evil.io`, and never across tenants of a shared host: `victim.github.io`
+/// and `attacker.github.io` are different people, and anyone can register the second.
 ///
-/// Deliberately not the full Public Suffix List, but the shortcut has a sharp edge
-/// worth stating: getting this too NARROW only hides an account, while getting it too
-/// BROAD hands one site's password to another. The plain "last two labels" rule is too
-/// broad for every multi-label public suffix — it collapses `victim.github.io` and
-/// `attacker.github.io` onto `github.io`, and anyone can register the second one for
-/// free. `sharedSuffixes` below is therefore a curated list of hosting suffixes where
-/// separate registrants live under a common tail, maintained the same way
-/// `ContentBlocker`'s blocklists are. Adding to it is always safe; leaving one out is
-/// what costs a password.
+/// The registrable domain comes from the full Public Suffix List, both its ICANN half
+/// (`co.uk`, `biz.pl`) and its private half (`github.io`, `replit.app`). A hand list
+/// was tried first and measured against the real one: it merged thousands of
+/// suffixes' tenants. Getting this too NARROW only hides an account; too BROAD hands
+/// one site's password to another, so every doubtful case resolves narrow.
 enum SiteMatcher {
 
-    /// Second-level labels that are themselves public suffixes under a two-letter TLD.
-    private static let secondLevelSuffixes: Set<String> = [
-        "co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "mil",
+    /// Shared hosts where unrelated people get subdomains that the Public Suffix List
+    /// does not (yet) carry. Adding one is always safe.
+    private static let extraSuffixes: [String] = [
+        "netlify.com", "herokussl.com", "cloudapp.azure.com", "railway.app", "koyeb.app",
+        "neocities.org", "glitch.me", "replit.dev", "codesandbox.io", "stackblitz.io",
+        "storage.googleapis.com", "digitaloceanspaces.com", "backblazeb2.com",
+        "wordpress.com", "tumblr.com", "medium.com", "substack.com", "bigcartel.com",
+        "squarespace.com", "weebly.com", "zendesk.com", "freshdesk.com", "statuspage.io",
+        "atlassian.net", "myjetbrains.com", "loca.lt", "serveo.net", "localtunnel.me",
+        "gitpod.io", "no-ip.com", "elb.amazonaws.com", "awsapprunner.com",
+        "lambda-url.on.aws", "execute-api.amazonaws.com", "azurecontainer.io", "run.app",
+        "firebaseio.com", "cdn.prod.website-files.com", "platformsh.site", "scalingo.io",
+        "bhs.io", "rtfd.io", "oraclecloud.com", "herokudns.com", "modal.run",
+        "shopifypreview.com", "sharepoint.com", "onmicrosoft.com", "salesforce.com",
+        "force.com", "visualforce.com", "lightning.force.com", "my.salesforce.com",
+        "servicenow.com", "zohosites.com", "zoho.com", "hubspotpagebuilder.com",
+        "kinsta.cloud", "wpengine.com", "wpcomstaging.com", "ghost.io", "cargo.site",
+        "durable.co", "strikingly.com", "retool.com", "airtableblocks.com", "typeform.com",
+        "discoursehosting.net", "helpscoutdocs.com", "intercom-mail.com", "canny.io",
+        "frill.co", "productboard.com", "gitea.io", "sourceforge.io", "sch.uk",
     ]
 
-    /// Suffixes under which unrelated people get their own subdomain. A host ending in
-    /// one of these keeps one more label than the default rule would give it.
-    private static let sharedSuffixes: Set<String> = [
-        // Code and static hosting
-        "github.io", "gitlab.io", "pages.dev", "workers.dev", "vercel.app",
-        "netlify.app", "netlify.com", "herokuapp.com", "herokussl.com", "appspot.com",
-        "web.app", "firebaseapp.com", "cloudfunctions.net", "azurewebsites.net",
-        "cloudapp.net", "cloudapp.azure.com", "onrender.com", "fly.dev", "railway.app",
-        "koyeb.app", "deno.dev", "surge.sh", "neocities.org", "glitch.me", "repl.co",
-        "replit.dev", "codesandbox.io", "stackblitz.io", "gitbook.io",
-        // Storage and CDN buckets
-        "s3.amazonaws.com", "r2.dev", "blob.core.windows.net", "storage.googleapis.com",
-        "digitaloceanspaces.com", "backblazeb2.com",
-        // Blogging, shops, SaaS tenants
-        "blogspot.com", "wordpress.com", "tumblr.com", "medium.com", "substack.com",
-        "myshopify.com", "bigcartel.com", "squarespace.com", "wixsite.com",
-        "weebly.com", "webflow.io", "zendesk.com", "freshdesk.com", "statuspage.io",
-        "atlassian.net", "myjetbrains.com", "notion.site", "framer.website",
-        // Tunnels and previews, which attackers reach for first
-        "ngrok.io", "ngrok-free.app", "ngrok.app", "trycloudflare.com", "loca.lt",
-        "serveo.net", "localtunnel.me", "githubpreview.dev", "gitpod.io",
-        // Dynamic DNS
-        "duckdns.org", "no-ip.org", "no-ip.com", "ddns.net", "dynu.net", "hopto.org",
-        "zapto.org", "sytes.net", "serveblog.net", "myftp.org", "onthewifi.com",
-        // Cloud and CDN edges — cloudfront.net in particular is an official public
-        // suffix and was missing, which is exactly the failure mode this list exists
-        // to prevent.
-        "cloudfront.net", "elasticbeanstalk.com", "elb.amazonaws.com", "awsapprunner.com",
-        "amplifyapp.com", "lambda-url.on.aws", "execute-api.amazonaws.com",
-        "azurestaticapps.net", "azureedge.net", "trafficmanager.net", "azurecontainer.io",
-        "run.app", "a.run.app", "appspot.com", "firebaseio.com", "web.val.run",
-        "cdn.prod.website-files.com", "pantheonsite.io", "platformsh.site", "scalingo.io",
-        "cleverapps.io", "bhs.io", "eu.pythonanywhere.com", "pythonanywhere.com",
-        "readthedocs.io", "rtfd.io", "hasura.app", "supabase.co", "up.railway.app",
-        "ondigitalocean.app", "oraclecloud.com", "herokudns.com", "hf.space",
-        "modal.run", "stackhero-network.com", "githubusercontent.com",
-        // More SaaS tenants and site builders
-        "shopifypreview.com", "myasustor.com", "sharepoint.com", "onmicrosoft.com",
-        "salesforce.com", "force.com", "visualforce.com", "lightning.force.com",
-        "my.salesforce.com", "servicenow.com", "zohosites.com", "zoho.com",
-        "hubspotpagebuilder.com", "kinsta.cloud", "wpengine.com", "wpcomstaging.com",
-        "ghost.io", "cargo.site", "carrd.co", "durable.co", "strikingly.com",
-        "bubbleapps.io", "softr.app", "retool.com", "airtableblocks.com", "typeform.com",
-        "discourse.group", "discoursehosting.net", "helpscoutdocs.com", "intercom-mail.com",
-        "canny.io", "frill.co", "productboard.com", "gitea.io", "sourceforge.io",
-        "bitbucket.io", "codeberg.page", "srht.site", "js.org", "now.sh",
-        // Public second levels the two-letter rule misses
-        "me.uk", "eu.org", "uk.com", "us.com", "za.com", "de.com", "br.com", "cn.com",
-        "sa.com", "se.net", "gb.net", "hu.net", "jp.net", "ru.com", "org.uk", "ltd.uk",
-        "plc.uk", "nhs.uk", "sch.uk", "web.id", "or.id", "my.id", "co.nl",
-    ]
+    private struct Rules {
+        var plain: Set<String> = []
+        /// `*.ck` stored as `ck`: every label directly under it is a public suffix.
+        var wildcard: Set<String> = []
+        /// `!www.ck` stored as `www.ck`: carved back out of a wildcard.
+        var exception: Set<String> = []
+    }
 
-    /// Lowercased host with the port kept when it is not the scheme's default.
+    private static let rules: Rules = {
+        var rules = Rules()
+        for line in PublicSuffixList.rules.split(separator: "\n") {
+            if line.hasPrefix("!") {
+                rules.exception.insert(String(line.dropFirst()))
+            } else if line.hasPrefix("*.") {
+                rules.wildcard.insert(String(line.dropFirst(2)))
+            } else {
+                rules.plain.insert(String(line))
+            }
+        }
+        rules.plain.formUnion(extraSuffixes)
+        return rules
+    }()
+
+    /// Lowercased host with the port kept when it is not the scheme's default. A
+    /// trailing dot is dropped: `bank.com.` is the same name in DNS, and keeping it
+    /// would let it slip past anything keyed on `bank.com`, such as Never Save.
     static func host(from url: URL) -> String? {
-        guard let raw = url.host, !raw.isEmpty else { return nil }
-        let host = raw.lowercased()
+        guard var host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        while host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty else { return nil }
         if let port = url.port {
             let isDefault = (url.scheme == "https" && port == 443) || (url.scheme == "http" && port == 80)
             if !isDefault { return "\(host):\(port)" }
@@ -83,28 +71,31 @@ enum SiteMatcher {
         return host
     }
 
+    /// The public suffix plus one label, or the whole host when there is no such thing
+    /// (an IP address, a port, a single label, or a host that is itself a suffix).
+    /// `www.` is not stripped first: `www.github.io` is a tenant like any other.
     static func registrableDomain(of host: String) -> String {
-        let bare = stripWWW(host)
+        let bare = host.lowercased()
         if bare.contains(":") || isIPAddress(bare) || !bare.contains(".") { return bare }
-        let labels = bare.split(separator: ".").map(String.init)
-        guard labels.count > 2 else { return bare }
+        let labels = bare.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard !labels.contains(where: \.isEmpty) else { return bare }
+        let suffix = publicSuffixLength(of: labels)
+        guard suffix < labels.count else { return bare }
+        return labels.suffix(suffix + 1).joined(separator: ".")
+    }
 
-        // A shared hosting suffix is checked first and longest-first, so
-        // `a.s3.amazonaws.com` keeps three labels rather than being cut to
-        // `amazonaws.com` alongside every other bucket.
-        for tailLength in stride(from: min(labels.count - 1, 4), through: 2, by: -1) {
-            let tail = labels.suffix(tailLength).joined(separator: ".")
-            if sharedSuffixes.contains(tail) {
-                return labels.suffix(tailLength + 1).joined(separator: ".")
-            }
+    /// How many trailing labels form the public suffix, by the list's own algorithm:
+    /// the longest matching rule wins, an exception beats the wildcard it carves from,
+    /// and an unlisted TLD is a one-label suffix.
+    private static func publicSuffixLength(of labels: [String]) -> Int {
+        for start in labels.indices {
+            let candidate = labels[start...].joined(separator: ".")
+            let length = labels.count - start
+            if rules.exception.contains(candidate) { return length - 1 }
+            if rules.plain.contains(candidate) { return length }
+            if length > 1, rules.wildcard.contains(labels[(start + 1)...].joined(separator: ".")) { return length }
         }
-
-        let tld = labels[labels.count - 1]
-        let second = labels[labels.count - 2]
-        if tld.count == 2, secondLevelSuffixes.contains(second) {
-            return labels.suffix(3).joined(separator: ".")
-        }
-        return labels.suffix(2).joined(separator: ".")
+        return 1
     }
 
     static func matches(entryHost: String, pageHost: String) -> Bool {
@@ -145,8 +136,13 @@ enum SiteMatcher {
             || bare.hasSuffix(".localhost")
     }
 
+    /// By the URL standard a host whose last label is numeric is an IPv4 address,
+    /// whatever its shape: `1.2.3` is 1.2.0.3 and `0x0a.0.0.1` is 10.0.0.1. Treating
+    /// only dotted quads as addresses let `1.2.3` and `9.2.3` share a "domain".
     private static func isIPAddress(_ host: String) -> Bool {
-        let parts = host.split(separator: ".")
-        return parts.count == 4 && parts.allSatisfy { UInt8($0) != nil }
+        guard let last = host.split(separator: ".").last else { return false }
+        if last.allSatisfy(\.isNumber) { return true }
+        let lower = last.lowercased()
+        return lower.hasPrefix("0x") && lower.dropFirst(2).allSatisfy(\.isHexDigit)
     }
 }

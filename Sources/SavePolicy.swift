@@ -15,7 +15,10 @@ enum SavePolicy {
     static func decide(host: String, username: String, filledByRocket: Bool, generated: Bool,
                        existing: [PasswordEntry], neverSave: Set<String>, isPrivate: Bool) -> Decision {
         if isPrivate { return .ignore }
-        if neverSave.contains(host.lowercased()) { return .ignore }
+        // `bank.com.` is `bank.com`; a trailing dot must not walk past Never Save.
+        var host = host.lowercased()
+        while host.hasSuffix(".") { host.removeLast() }
+        if neverSave.contains(host) { return .ignore }
 
         // Rocket put it there, so there is nothing new to record — true whether the
         // entry was saved under this exact host or a sibling one it was offered on.
