@@ -272,7 +272,14 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
     @objc private func copyTapped() { onCopy?() }
 
     @objc private func openTapped() {
-        if let url = URL(string: siteField.stringValue) { onOpen?(url) }
+        if let url = URL(string: siteField.stringValue), Self.isWebURL(url) { onOpen?(url) }
+    }
+
+    /// Entries open in a tab, so only web URLs: a stored `javascript:` URL with a
+    /// plausible host would otherwise run in whatever page is in front.
+    static func isWebURL(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased()
+        return (scheme == "https" || scheme == "http") && url.host?.isEmpty == false
     }
 
     @objc private func cancelTapped() { show(isNew ? nil : entry) }
@@ -282,7 +289,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
     @objc private func saveTapped() {
         var site = siteField.stringValue.trimmingCharacters(in: .whitespaces)
         if !site.isEmpty, !site.contains("://") { site = "https://" + site }
-        guard let url = URL(string: site), let host = SiteMatcher.host(from: url) else {
+        guard let url = URL(string: site), Self.isWebURL(url), let host = SiteMatcher.host(from: url) else {
             NSSound.beep()
             window?.makeFirstResponder(siteField)
             return
@@ -585,6 +592,7 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
     }
 
     private func open(_ url: URL) {
+        guard PasswordDetailView.isWebURL(url) else { NSSound.beep(); return }
         Self.openURL?(url)
     }
 

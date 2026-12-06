@@ -125,8 +125,16 @@ enum PasswordImport {
         if candidate.isEmpty, let title, title.contains("."), !title.contains(" ") { candidate = title }
         guard !candidate.isEmpty else { return nil }
         if !candidate.contains("://") { candidate = "https://" + candidate }
-        guard let url = URL(string: candidate), let host = SiteMatcher.host(from: url) else { return nil }
-        return (host, candidate)
+        // The URL is stored and later opened from the manager, so it is rebuilt rather
+        // than kept as written: web schemes only (`javascript://example.com/...` has a
+        // host too), and no `user@` part, which makes `https://bank.com@evil.io/`
+        // read as the bank while it opens evil.io.
+        guard var parts = URLComponents(string: candidate),
+              let scheme = parts.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
+        parts.user = nil
+        parts.password = nil
+        guard let url = parts.url, let host = SiteMatcher.host(from: url) else { return nil }
+        return (host, url.absoluteString)
     }
 
     struct MergePlan {
