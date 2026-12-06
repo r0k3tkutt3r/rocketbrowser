@@ -60,6 +60,7 @@ enum VaultError: LocalizedError {
     case authenticationFailed(Error?)
     case corrupt
     case tampered
+    case legacyFormat
     case wrongRecoveryKey
     case enclave(Error)
     case io(Error)
@@ -74,6 +75,7 @@ enum VaultError: LocalizedError {
         case .authenticationFailed(let error): return error?.localizedDescription ?? "Authentication failed."
         case .corrupt: return "The password vault is damaged."
         case .tampered: return "The password vault was changed outside Rocket, so nothing was opened or saved. Restore it with your recovery key."
+        case .legacyFormat: return "This vault is in the first Rocket Passwords format, which can't prove which site each password belongs to, so Rocket won't open it."
         case .wrongRecoveryKey: return "That recovery key doesn't open this vault."
         case .enclave(let error): return "Secure Enclave error: \(error.localizedDescription)"
         case .io(let error): return error.localizedDescription
@@ -284,9 +286,10 @@ struct VaultSecrets: Codable {
 }
 
 struct VaultFile: Codable {
-    /// Version 1 wrapped K to the gated key's public half, which anyone can do. It opens
-    /// only through `restore`: accepting it elsewhere would let a forged file claim to
-    /// be old.
+    /// Version 1 wrapped K to the gated key's public half, which anyone can do, and kept
+    /// no sealed copy of the index. It is refused everywhere, restore included: the
+    /// index key opens without a prompt, so a version 1 file's site-to-password map is
+    /// whatever a local process wrote, and restoring would bless it.
     static let currentVersion = 2
 
     let version: Int
@@ -297,6 +300,10 @@ struct VaultFile: Codable {
     var index: Data                     // VaultIndex sealed with Ki
     var secrets: Data                   // VaultSecrets sealed with K
     var modified: Date
+    /// A hash of `recovery`, sealed with K. Nothing can open the recovery wrap without
+    /// the key on paper, so this is the only way to notice it was damaged before the
+    /// day it is needed. Nil in files written before it existed.
+    var recoveryCheck: Data?
 }
 
 /// Additional authenticated data per slot: a blob moved between slots fails to open.
@@ -307,6 +314,7 @@ enum VaultAAD {
     static let silent = "rocket.vault.v1.wrap.silent"
     static let recovery = "rocket.vault.v1.wrap.recovery"
     static let indexKey = "rocket.vault.v1.indexkey"
+    static let recoveryCheck = "rocket.vault.v2.recoverycheck"
 }
 
 // MARK: - Enclave
@@ -412,6 +420,24 @@ enum VaultCrypto {
             let box = try AES.GCM.SealedBox(combined: combined)
             return try AES.GCM.open(box, using: key, authenticating: Data(aad.utf8))
         } catch { throw VaultError.corrupt }
+    }
+
+    static func sealRecoveryCheck(for wrap: RecoveryWrap, key: SymmetricKey) throws -> Data {
+        try seal(recoveryDigest(wrap), key: key, aad: VaultAAD.recoveryCheck)
+    }
+
+    /// False when the check does not open under K or names a different wrap: either
+    /// way the recovery key on paper can no longer be trusted to open this vault.
+    static func recoveryCheckMatches(_ check: Data, wrap: RecoveryWrap, key: SymmetricKey) -> Bool {
+        (try? open(check, key: key, aad: VaultAAD.recoveryCheck)) == recoveryDigest(wrap)
+    }
+
+    private static func recoveryDigest(_ wrap: RecoveryWrap) -> Data {
+        var hasher = SHA256()
+        hasher.update(data: wrap.salt)
+        withUnsafeBytes(of: Int64(wrap.iterations).bigEndian) { hasher.update(bufferPointer: $0) }
+        hasher.update(data: wrap.sealed)
+        return Data(hasher.finalize())
     }
 
     private static func gatedWrapKey(blob: Data, enclave: EnclaveProvider, context: LAContext?) throws -> SymmetricKey {

@@ -7,6 +7,9 @@ extension Notification.Name {
     /// Posted whenever the vault key is dropped. Anything showing decrypted text has to
     /// clear it: wiping the key achieves nothing while the password is still on screen.
     static let passwordsDidLock = Notification.Name("rocket.passwordsDidLock")
+    /// The recovery wrap no longer matches what Rocket sealed: the key on paper may
+    /// not open this vault any more, and a new one should be made while K still opens.
+    static let passwordRecoveryDamaged = Notification.Name("rocket.passwordRecoveryDamaged")
 }
 
 // MARK: - Authentication
@@ -236,23 +239,26 @@ final class PasswordStore {
     }
 
     private func makeFile(vaultKey: SymmetricKey, indexKey: SymmetricKey, recoveryKeyBytes: [UInt8],
-                          index: VaultIndex, secrets: VaultSecrets, iterations: Int) throws -> VaultFile {
+                          index: VaultIndex, secrets: VaultSecrets, iterations: Int,
+                          keeping existingRecovery: RecoveryWrap? = nil) throws -> VaultFile {
         let gatedBlob = try enclave.makeKey(gated: true)
         let silentBlob = try enclave.makeKey(gated: false)
         var secrets = secrets
         secrets.sealedIndex = index.withoutUsage
+        let recovery = try existingRecovery
+            ?? VaultCrypto.sealRecovery(vaultKey, recoveryKeyBytes: recoveryKeyBytes, iterations: iterations)
         return VaultFile(
             version: VaultFile.currentVersion,
             // Empty until `sealingGatedWrap`: making it takes an authenticated context.
             gated: EnclaveWrap(keyBlob: gatedBlob, ephemeralPublicKey: VaultCrypto.gatedPeer, sealed: Data()),
             silent: try VaultCrypto.wrap(indexKey, blob: silentBlob, enclave: enclave, aad: VaultAAD.silent),
-            recovery: try VaultCrypto.sealRecovery(vaultKey, recoveryKeyBytes: recoveryKeyBytes,
-                                                   iterations: iterations),
+            recovery: recovery,
             indexKeyUnderVaultKey: try VaultCrypto.seal(indexKey.withUnsafeBytes { Data($0) },
                                                         key: vaultKey, aad: VaultAAD.indexKey),
             index: try VaultCrypto.seal(try VaultCrypto.encode(index), key: indexKey, aad: VaultAAD.index),
             secrets: try VaultCrypto.seal(try VaultCrypto.encode(secrets), key: vaultKey, aad: VaultAAD.secrets),
-            modified: Date())
+            modified: Date(),
+            recoveryCheck: try VaultCrypto.sealRecoveryCheck(for: recovery, key: vaultKey))
     }
 
     private func sealingGatedWrap(of draft: VaultFile, vaultKey: SymmetricKey, context: LAContext?) throws -> VaultFile {
@@ -327,9 +333,13 @@ final class PasswordStore {
         lockTimer?.invalidate()
         lockTimer = nil
         guard lockAfter > 0 else { return }
-        lockTimer = Timer.scheduledTimer(withTimeInterval: lockAfter, repeats: false) { [weak self] _ in
+        // Common modes, not the default: a timer in the default mode does not fire while
+        // a menu is open or a modal sheet is up, and the key stayed cached past its time.
+        let timer = Timer(timeInterval: lockAfter, repeats: false) { [weak self] _ in
             self?.lockNow()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        lockTimer = timer
     }
 
     func lockNow() {
@@ -359,7 +369,12 @@ final class PasswordStore {
                     return
                 }
                 let currentIndex = self.index
-                self.onQueue({ () -> (T, VaultFile?, VaultIndex) in
+                self.onQueue({ () -> (T, VaultFile?, VaultIndex, recoveryDamaged: Bool) in
+                    // A check that fails is left as it is, never re-sealed over: blessing
+                    // the damaged wrap would hide the one thing worth telling the user.
+                    let recoveryDamaged = file.recoveryCheck.map {
+                        !VaultCrypto.recoveryCheckMatches($0, wrap: file.recovery, key: key)
+                    } ?? false
                     var secretsData = try VaultCrypto.open(file.secrets, key: key, aad: VaultAAD.secrets)
                     defer { secretsData.resetBytes(in: 0..<secretsData.count) }
                     var secrets = try VaultCrypto.decode(VaultSecrets.self, from: secretsData)
@@ -371,20 +386,26 @@ final class PasswordStore {
                     defer { newSecrets.resetBytes(in: 0..<newSecrets.count) }
                     let newIndex = try VaultCrypto.encode(index)
                     let oldIndex = try VaultCrypto.encode(currentIndex)
-                    guard newSecrets != secretsData || newIndex != oldIndex else {
-                        return (value, nil, currentIndex)
+                    guard newSecrets != secretsData || newIndex != oldIndex || file.recoveryCheck == nil else {
+                        return (value, nil, currentIndex, recoveryDamaged)
                     }
                     var updated = file
+                    if file.recoveryCheck == nil {
+                        updated.recoveryCheck = try VaultCrypto.sealRecoveryCheck(for: file.recovery, key: key)
+                    }
                     updated.secrets = try VaultCrypto.seal(newSecrets, key: key, aad: VaultAAD.secrets)
                     updated.index = try VaultCrypto.seal(newIndex, key: indexKey, aad: VaultAAD.index)
                     updated.modified = Date()
-                    return (value, updated, index)
+                    return (value, updated, index, recoveryDamaged)
                 }, then: { outcome in
                     switch outcome {
                     case .failure(let error):
                         if case .tampered = error { self.requireRestore() }
                         completion(.failure(error))
-                    case .success(let (value, updatedFile, updatedIndex)):
+                    case .success(let (value, updatedFile, updatedIndex, recoveryDamaged)):
+                        if recoveryDamaged {
+                            NotificationCenter.default.post(name: .passwordRecoveryDamaged, object: self)
+                        }
                         guard let updatedFile else { completion(.success(value)); return }
                         // Written here rather than on the crypto queue so that the main
                         // thread is the single point that touches `file`, `entries` and
@@ -495,6 +516,7 @@ final class PasswordStore {
                     var updated = file
                     updated.recovery = try VaultCrypto.sealRecovery(
                         key, recoveryKeyBytes: RecoveryKey.normalize(recoveryKey)!, iterations: iterations)
+                    updated.recoveryCheck = try VaultCrypto.sealRecoveryCheck(for: updated.recovery, key: key)
                     updated.modified = Date()
                     return updated
                 }, then: { outcome in
@@ -541,20 +563,16 @@ final class PasswordStore {
                 existing.secrets, key: vaultKey, aad: VaultAAD.secrets))
             let filed = try? VaultCrypto.decode(VaultIndex.self, from: try VaultCrypto.open(
                 existing.index, key: restoredIndexKey, aad: VaultAAD.index))
-            let index: VaultIndex
-            if let sealed = secrets.sealedIndex {
-                // The filed copy is only wanted for its `lastUsed` dates.
-                index = filed?.withoutUsage == sealed ? filed! : sealed
-            } else if let filed {
-                index = filed   // a version 1 vault, which has nothing better
-            } else {
-                throw VaultError.corrupt
-            }
-            var rebuilt = try self.makeFile(vaultKey: vaultKey, indexKey: restoredIndexKey,
+            // Without the sealed copy there is nothing to check the filed index
+            // against, and anyone on this Mac can write that one (see `VaultFile`).
+            guard let sealed = secrets.sealedIndex else { throw VaultError.legacyFormat }
+            // The filed copy is only wanted for its `lastUsed` dates.
+            let index = filed?.withoutUsage == sealed ? filed! : sealed
+            // The key on paper keeps working: only the enclave wraps are replaced. It
+            // just opened `existing.recovery`, which is what makes that wrap safe to vouch for.
+            let rebuilt = try self.makeFile(vaultKey: vaultKey, indexKey: restoredIndexKey,
                                             recoveryKeyBytes: bytes, index: index, secrets: secrets,
-                                            iterations: iterations)
-            // The key on paper keeps working: only the enclave wraps are replaced.
-            rebuilt.recovery = existing.recovery
+                                            iterations: iterations, keeping: existing.recovery)
             return (rebuilt, vaultKey, restoredIndexKey, index)
         }, then: { [weak self] prepared in
             guard let self else { return }

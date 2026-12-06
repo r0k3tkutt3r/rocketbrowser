@@ -129,6 +129,22 @@ enum PasswordFlows {
         run(alert, in: window) { _ in completion() }
     }
 
+    static func warnRecoveryDamaged(in window: NSWindow?) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Your Recovery Key May No Longer Work"
+        alert.informativeText = """
+        The part of the vault your recovery key opens was changed or damaged. Your \
+        passwords still open on this Mac, but the key you saved may not restore them \
+        anywhere else. Make a new recovery key while this Mac can still open the vault.
+        """
+        alert.addButton(withTitle: "Make New Recovery Key")
+        alert.addButton(withTitle: "Later")
+        run(alert, in: window) { response in
+            if response == .alertFirstButtonReturn { changeRecoveryKey(from: window) }
+        }
+    }
+
     static func changeRecoveryKey(from window: NSWindow?) {
         PasswordStore.shared.replaceRecoveryKey { result in
             switch result {

@@ -373,6 +373,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 PasswordStore.shared.lockNow()
             }
         }
+        // Once per launch: every save re-detects it, and one warning is enough to act on.
+        var warnedRecoveryDamaged = false
+        NotificationCenter.default.addObserver(forName: .passwordRecoveryDamaged, object: nil, queue: .main) { _ in
+            guard !warnedRecoveryDamaged else { return }
+            warnedRecoveryDamaged = true
+            PasswordFlows.warnRecoveryDamaged(in: NSApp.keyWindow)
+        }
         // Not posted on the workspace centre: screen lock is a distributed notification.
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
