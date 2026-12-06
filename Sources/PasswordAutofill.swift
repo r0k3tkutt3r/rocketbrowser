@@ -280,7 +280,7 @@ enum PasswordAutofill {
             if (e.isTrusted) { lastGesture = { at: Date.now(), target: e.target, viaTab: false }; }
         }, true);
         document.addEventListener('keydown', function (e) {
-            if (e.isTrusted && e.key === 'Tab') { lastGesture = { at: Date.now(), target: null, viaTab: true }; }
+            if (e.isTrusted) { lastGesture = { at: Date.now(), target: e.target, viaTab: e.key === 'Tab' }; }
         }, true);
         document.addEventListener('focusin', function (e) {
             if (!e.isTrusted) { return; }
@@ -552,8 +552,11 @@ enum PasswordAutofill {
             if (!info) { return; }
             if (info.usernameOnly) { captureUsername(e.target); } else { capture(info.record); }
         }
+        // A page's own form.requestSubmit() fires a trusted submit too, which let it
+        // pick the moment, and the username, of a save prompt. A real submit follows a
+        // key press or a click.
         document.addEventListener('submit', function (e) {
-            if (!e.isTrusted) { return; }
+            if (!e.isTrusted || Date.now() - lastGesture.at > 2000) { return; }
             captureAll(function (record) { return record.form === e.target; });
             captureUsernameOnly();
         }, true);
