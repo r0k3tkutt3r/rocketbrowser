@@ -51,6 +51,9 @@ struct PasswordEdit {
     var title: String?
     var password: String?
     var notes: String?
+    /// The notes were never loaded into the form, so `notes` is not what the user
+    /// meant to save: leave the stored ones alone.
+    var keepsNotes = false
 }
 
 /// The right-hand pane: read, reveal, copy, edit or create one entry.
@@ -82,6 +85,12 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
     private let grid: NSGridView
     private var passwordEdited = false
     private var revealed = false
+    /// Notes are a secret and arrive only with a reveal. Until they have, the box is
+    /// empty because nothing was loaded, not because the entry has none, and saving
+    /// it would erase them (backup codes included) while reporting success.
+    private var notesLoaded = false {
+        didSet { notesView.isEditable = notesLoaded }
+    }
     private var hideTimer: Timer?
 
     override init(frame frameRect: NSRect) {
@@ -176,6 +185,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         grid.isHidden = !hasEntry
         placeholder.isHidden = hasEntry
         for button in [openButton, deleteButton, cancelButton, saveButton] { button.isHidden = !hasEntry }
+        notesLoaded = false
         guard let entry else { return }
         siteField.stringValue = entry.url ?? "https://\(entry.host)"
         usernameField.stringValue = entry.username
@@ -193,6 +203,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
     /// Notes and OTP arrive later, from the same unlock that revealed the password.
     func showSecret(_ secret: PasswordSecret) {
         notesView.string = secret.notes ?? ""
+        notesLoaded = true
         otpLabel.stringValue = secret.otpAuth ?? ""
     }
 
@@ -203,11 +214,13 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         hideRevealed()
         notesView.string = ""
         otpLabel.stringValue = ""
+        notesLoaded = false
     }
 
     func beginNew(host: String? = nil) {
         show(PasswordEntry(host: host ?? "", url: host.map { "https://\($0)" }, username: ""))
         isNew = true
+        notesLoaded = true
         siteField.stringValue = host.map { "https://\($0)" } ?? ""
         secureField.placeholderString = "Password"
         revealButton.isEnabled = false
@@ -285,7 +298,8 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
                              username: usernameField.stringValue.trimmingCharacters(in: .whitespaces),
                              title: entry?.title,
                              password: passwordEdited || isNew ? typed : nil,
-                             notes: notes.isEmpty ? nil : notes))
+                             notes: notes.isEmpty ? nil : notes,
+                             keepsNotes: !notesLoaded))
     }
 }
 
@@ -629,7 +643,7 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
             index.entries[position].username = edit.username
             index.entries[position].modified = Date()
             if let password = edit.password, !password.isEmpty { secret.password = password }
-            secret.notes = edit.notes
+            if !edit.keepsNotes { secret.notes = edit.notes }
             secrets[existing.id] = secret
         }, completion: { [weak self] result in
             switch result {
