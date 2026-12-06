@@ -107,7 +107,9 @@ enum ChromeImport {
         func text(_ column: Int32) -> String {
             sqlite3_column_text(statement, column).map { String(cString: $0) } ?? ""
         }
-        while sqlite3_step(statement) == SQLITE_ROW {
+        var step = sqlite3_step(statement)
+        while step == SQLITE_ROW {
+            defer { step = sqlite3_step(statement) }
             if sqlite3_column_int(statement, 4) != 0 { continue }
             let origin = text(0)
             guard let url = URL(string: origin), let scheme = url.scheme?.lowercased(),
@@ -122,6 +124,11 @@ enum ChromeImport {
             guard seen.insert("\(host)\u{0}\(username)\u{0}\(password)").inserted else { continue }
             credentials.append(ImportedCredential(host: host, url: origin, username: username,
                                                   password: password, title: nil, notes: nil, otpAuth: nil))
+        }
+        // A damaged file ends the loop with an error, not SQLITE_DONE; without this it
+        // read as a short import that succeeded.
+        guard step == SQLITE_DONE else {
+            throw ChromeImportError.unreadable("Chrome’s \(db.lastPathComponent) file is damaged")
         }
     }
 

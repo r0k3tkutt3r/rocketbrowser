@@ -10,8 +10,12 @@ enum CSVParser {
         var row: [String] = []
         var field = String.UnicodeScalarView()
         var inQuotes = false
+        // RFC 4180: a quote opens a quoted field only as its first character. Anywhere
+        // else it is literal, so `ab"cd` stays one password instead of swallowing the
+        // rows after it into an endless quoted field.
+        var atFieldStart = true
         var index = 0
-        func endField() { row.append(String(field)); field = String.UnicodeScalarView() }
+        func endField() { row.append(String(field)); field = String.UnicodeScalarView(); atFieldStart = true }
         func endRow() {
             endField()
             if !(row.count == 1 && row[0].isEmpty) { rows.append(row) }
@@ -32,13 +36,15 @@ enum CSVParser {
                 }
             } else {
                 switch scalar {
-                case "\"": inQuotes = true
+                case "\"" where atFieldStart: inQuotes = true; atFieldStart = false
                 case ",": endField()
-                case "\r":
-                    if index + 1 < scalars.count, scalars[index + 1] == "\n" { index += 1 }
+                // Only CRLF and LF end a row. A lone CR is kept as text: as a row end it
+                // cut a password in two and imported the first half without a word.
+                case "\r" where index + 1 < scalars.count && scalars[index + 1] == "\n":
+                    index += 1
                     endRow()
                 case "\n": endRow()
-                default: field.append(scalar)
+                default: field.append(scalar); atFieldStart = false
                 }
             }
             index += 1
@@ -98,7 +104,8 @@ enum PasswordImport {
                 let text = row[column].trimmingCharacters(in: .whitespacesAndNewlines)
                 return text.isEmpty ? nil : text
             }
-            guard passwordColumn < row.count, !row[passwordColumn].isEmpty else { unreadable += 1; continue }
+            guard passwordColumn < row.count,
+                  !row[passwordColumn].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { unreadable += 1; continue }
             let rawURL = value("url")
             guard let (host, url) = site(from: rawURL, title: value("title")) else { unreadable += 1; continue }
             credentials.append(ImportedCredential(
@@ -172,12 +179,15 @@ enum PasswordExport {
             let secret = secrets[entry.id]
             // Only the descriptive columns are defused: a spreadsheet treats a leading
             // =, +, - or @ as a formula, and a title or note can come from a site or an
-            // imported file. Usernames and passwords are left byte-exact, because a
-            // credential that survives the round trip matters more than a spreadsheet
-            // someone opened this file in by mistake.
+            // imported file. Passwords are left byte-exact, because a credential that
+            // survives the round trip matters more than a spreadsheet someone opened
+            // this file in by mistake. Usernames are too, except for a leading `=`:
+            // `@alice` and `-bob` are real names, but a page chooses the username the
+            // save bubble records, and one starting with `=` is a formula, not a person.
+            let username = entry.username.hasPrefix("=") ? "'" + entry.username : entry.username
             let fields = [defuse(entry.title ?? SiteMatcher.displayHost(entry.host)),
                           defuse(entry.url ?? "https://\(entry.host)"),
-                          entry.username,
+                          username,
                           secret?.password ?? "",
                           defuse(secret?.notes ?? ""),
                           defuse(secret?.otpAuth ?? "")]
@@ -193,7 +203,10 @@ enum PasswordExport {
     }
 
     static func escape(_ field: String) -> String {
-        guard field.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else { return field }
+        // Scalars, not Characters: "\r\n" is a single Character equal to neither "\r"
+        // nor "\n", so a note with a Windows line break went out unquoted and split
+        // into two rows on the way back in.
+        guard field.unicodeScalars.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else { return field }
         return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }
