@@ -246,8 +246,47 @@ enum PasswordAutofill {
         // likes and it reaches this world too, so an ungated `focusin` would let a page
         // raise the real account panel over a decoy of its own drawing, and an ungated
         // `submit` would let it forge a save prompt for a password it chose.
+        //
+        // `isTrusted` is not enough for focus: a page calling `el.focus()` from script
+        // produces a trusted focusin. So a field only raises the panel when the user
+        // just put focus there (a press on it or its label, or Tab) and it is plainly
+        // on screen, never a 2 px box or one inside a transparent parent that a page
+        // focused on its own and positioned where it liked.
+        var lastGesture = { at: 0, target: null, viaTab: false };
+        function userMovedFocusTo(el) {
+            if (Date.now() - lastGesture.at > 1000) { return false; }
+            if (lastGesture.viaTab) { return true; }
+            var t = lastGesture.target;
+            if (!t || t.nodeType !== 1) { return false; }
+            if (t === el || el.contains(t)) { return true; }
+            var label = t.closest('label');
+            return !!label && label.control === el;
+        }
+        function plainlyVisible(el) {
+            if (!isVisible(el)) { return false; }
+            var rect = el.getBoundingClientRect();
+            if (rect.width < 10 || rect.height < 8) { return false; }
+            var opacity = 1;
+            for (var node = el; node && node.nodeType === 1; node = node.parentElement) {
+                opacity *= parseFloat(getComputedStyle(node).opacity) || 0;
+            }
+            if (opacity < 0.1) { return false; }
+            // Whatever is drawn at the field's centre has to be the field: this is what
+            // catches one covered by the page's own decoy.
+            var hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return !!hit && (hit === el || el.contains(hit));
+        }
+        document.addEventListener('pointerdown', function (e) {
+            if (e.isTrusted) { lastGesture = { at: Date.now(), target: e.target, viaTab: false }; }
+        }, true);
+        document.addEventListener('keydown', function (e) {
+            if (e.isTrusted && e.key === 'Tab') { lastGesture = { at: Date.now(), target: null, viaTab: true }; }
+        }, true);
         document.addEventListener('focusin', function (e) {
             if (!e.isTrusted) { return; }
+            // Rocket's own el.focus() after a fill lands here with no gesture before it;
+            // leaving `focused` alone is what keeps that from reading as a blur.
+            if (classify(e.target) && !(userMovedFocusTo(e.target) && plainlyVisible(e.target))) { return; }
             reportFocus(e.target);
         }, true);
         document.addEventListener('focusout', function (e) {
@@ -260,9 +299,12 @@ enum PasswordAutofill {
         }, true);
         // Clicking a field that already has focus brings the list back, like Chrome.
         // Trusted only, so a page cannot use it to re-arm the panel on its own.
+        // It is also the way in for a field the page focused itself on load, which no
+        // longer raises the panel until the user clicks it.
         document.addEventListener('mousedown', function (e) {
             if (!e.isTrusted) { return; }
-            if (focused && e.target === focused.el && !panel.visible) { reportFocus(e.target); }
+            if (e.target === document.activeElement && !panel.visible && classify(e.target)
+                && plainlyVisible(e.target)) { reportFocus(e.target); }
         }, true);
         var moveTimer = null;
         function moved() {
