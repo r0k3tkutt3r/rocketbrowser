@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "rocket-site",
+      "runtimeExecutable": "/Users/kushmodi/Coding/RocketWebsite/node_modules/.bin/vite",
+      "runtimeArgs": ["/Users/kushmodi/Coding/RocketWebsite", "--port", "5179", "--strictPort"],
+      "port": 5179
+    },
+    {
+      "name": "rocket-website",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "4317", "--bind", "127.0.0.1", "-d", "/Users/kushmodi/Coding/rocketbrowser/website"],
+      "port": 4317
+    }
+  ]
+}

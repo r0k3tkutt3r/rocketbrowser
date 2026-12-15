@@ -1,0 +1,16 @@
+GET victim.localhost /hidden.html
+GET victim.localhost /hidden.html
+GET victim.localhost /login3.html
+GET victim.localhost /login3.html
+GET victim.localhost /tab.html
+GET victim.localhost /tab.html
+GET victim.localhost /top3.html
+GET evil.example /ad3.html
+GET victim.localhost /login3.html
+GET evil.example /catch.html
+GET evil.example /form.js
+GET victim.localhost /top3.html
+GET evil.example /ad3.html
+GET victim.localhost /login3.html
+GET evil.example /catch.html
+GET evil.example /form.js

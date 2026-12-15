@@ -1,0 +1,10 @@
+[ 0.17] didStartProvisionalNavigation url=http://127.0.0.1:8701/evilA.html
+[ 0.18] didCommit url=http://127.0.0.1:8701/evilA.html
+[ 0.18] didFinish url=http://127.0.0.1:8701/evilA.html
+[ 0.51] didStartProvisionalNavigation url=http://localhost:8702/slow?t=12
+[ 1.08] msg fieldFocused from frame origin=http://127.0.0.1:8701 main=true | webView.url=http://localhost:8702/slow?t=12
+[ 1.08]   native: PANEL SHOWN listing ["localhost:8702 (victim@example.com)"] for fieldID 1
+[ 4.28]   native accept: re-check passed (url=http://localhost:8702/slow?t=12); filling fieldID 1 in stored frame
+[ 4.28] msg fieldBlurred from frame origin=http://127.0.0.1:8701 main=true | webView.url=http://localhost:8702/slow?t=12
+[ 4.28]   fill returned success(1)
+[ 9.69] done

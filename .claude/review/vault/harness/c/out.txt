@@ -1,0 +1,25 @@
+recovery roundtrip failures: 0
+single-char substitutions decoding to same bytes: 0  to different (valid-looking) bytes: 992 (no checksum: typo is only detected after 1M-round PBKDF2)
+ß key forms: rejected
+mode after setUp: 600
+mode after add: 600
+mode after markUsed: 600
+mode after rotate: 600
+tamper false positives over 150 adds: 0  needsRestore: false
+empty: isSetUp=false needsRestore=true add=fail fileChanged=false
+garbage: isSetUp=false needsRestore=true add=fail fileChanged=false
+json-null: isSetUp=false needsRestore=true add=fail fileChanged=false
+missing gated: isSetUp=false needsRestore=true add=fail fileChanged=false
+missing silent: isSetUp=false needsRestore=true add=fail fileChanged=false
+missing recovery: isSetUp=false needsRestore=true add=fail fileChanged=false
+missing index: isSetUp=false needsRestore=true add=fail fileChanged=false
+missing secrets: isSetUp=false needsRestore=true add=fail fileChanged=false
+missing indexKeyUnderVaultKey: isSetUp=false needsRestore=true add=fail fileChanged=false
+missing version: isSetUp=false needsRestore=true add=fail fileChanged=false
+junk gated blob: isSetUp=false needsRestore=true add=fail fileChanged=true
+negative iterations: isSetUp=true needsRestore=false add=ok fileChanged=true
+silent bad ephemeral: isSetUp=false needsRestore=true add=fail fileChanged=false
+version 1 (downgrade label only): isSetUp=false needsRestore=true add=fail fileChanged=false
+restore with rk on version-label-only downgrade:
+   failure(t.VaultError.wrongRecoveryKey)
+  after: needsRestore=false mode=600

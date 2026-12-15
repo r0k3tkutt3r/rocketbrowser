@@ -1,0 +1,5 @@
+after setUp isUnlocked: true (lockAfter 0.5s)
+after add isUnlocked: true
+2s later, spinning .modalPanel mode: isUnlocked: true  (required: false, Lock After was 0.5s)
+2s later, spinning .eventTracking (menu open) mode: isUnlocked: true
+after 1s of .default mode: isUnlocked: false

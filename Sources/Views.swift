@@ -49,8 +49,21 @@ final class RocketWebView: WKWebView {
                         keyEquivalent: "", at: copy + 1)
     }
 
+    /// The start page's wallpaper is chosen where you see it: right-click the page and it
+    /// is the first item. Only the on-disk start page, which is the one that draws a
+    /// wallpaper; the incognito page has none. The same action as Tools ▸
+    /// Change Wallpaper…, reached through the responder chain's end, AppDelegate.
+    static func addSetBackgroundItem(to menu: NSMenu, pageURL: URL?) {
+        guard NewTabPage.isNewTabURL(pageURL) else { return }
+        menu.insertItem(withTitle: "Set Background…",
+                        action: #selector(AppDelegate.chooseWallpaper(_:)),
+                        keyEquivalent: "", at: 0)
+        if menu.items.count > 1 { menu.insertItem(.separator(), at: 1) }
+    }
+
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
+        Self.addSetBackgroundItem(to: menu, pageURL: url)
         Self.addReadAloudItem(to: menu)
         Self.addInspectItem(to: menu)
     }
@@ -78,6 +91,7 @@ final class URLField: NSTextField {
 final class ProgressBar: NSView {
 
     private let fill = NSView()
+    private static let easing = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
 
     var progress: Double = 0 {
         didSet { layoutFill(animated: progress > oldValue) }
@@ -91,7 +105,8 @@ final class ProgressBar: NSView {
             } else {
                 progress = 1
                 NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = 0.4
+                    context.duration = 0.3
+                    context.timingFunction = Self.easing
                     self.animator().alphaValue = 0
                 }, completionHandler: { [weak self] in
                     self?.progress = 0
@@ -122,7 +137,8 @@ final class ProgressBar: NSView {
         let target = NSRect(x: 0, y: 0, width: bounds.width * CGFloat(progress), height: bounds.height)
         if animated {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.25
+                context.duration = 0.2
+                context.timingFunction = Self.easing
                 fill.animator().frame = target
             }
         } else {
@@ -234,7 +250,7 @@ final class BookmarksBarView: NSVisualEffectView, NSMenuItemValidation {
 
     private let stack = NSStackView()
     private let scrollView = NSScrollView()
-    private let placeholder = NSTextField(labelWithString: "Pages you bookmark with ⌘D appear here — right-click to add pages and folders")
+    private let placeholder = NSTextField(labelWithString: "Press ⌘D to bookmark a page, or right-click to add one")
     private var observer: NSObjectProtocol?
 
     init() {
@@ -243,7 +259,7 @@ final class BookmarksBarView: NSVisualEffectView, NSMenuItemValidation {
         blendingMode = .withinWindow
 
         stack.orientation = .horizontal
-        stack.spacing = 2
+        stack.spacing = 4
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -255,7 +271,7 @@ final class BookmarksBarView: NSVisualEffectView, NSMenuItemValidation {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scrollView)
 
-        placeholder.font = .systemFont(ofSize: 11)
+        placeholder.font = .systemFont(ofSize: 12)
         placeholder.textColor = .tertiaryLabelColor
         placeholder.lineBreakMode = .byTruncatingTail
         placeholder.translatesAutoresizingMaskIntoConstraints = false
@@ -334,11 +350,13 @@ final class BookmarksBarView: NSVisualEffectView, NSMenuItemValidation {
             button.bookmark = item
             button.bezelStyle = .accessoryBarAction
             button.controlSize = .small
-            button.font = .systemFont(ofSize: 11.5)
+            button.font = .systemFont(ofSize: 12)
             button.lineBreakMode = .byTruncatingTail
             if item.isFolder {
-                button.image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Folder")
+                button.image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Folder")?
+                    .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
                 button.imagePosition = .imageLeading
+                button.imageHugsTitle = true
                 button.toolTip = "\(item.children?.count ?? 0) bookmarks"
             } else {
                 button.toolTip = item.url
@@ -545,7 +563,7 @@ final class BookmarksBarView: NSVisualEffectView, NSMenuItemValidation {
         let urlField = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         urlField.placeholderString = "https://example.com"
         urlField.stringValue = initialURL
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 60))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 56))
         container.addSubview(titleField)
         container.addSubview(urlField)
         alert.accessoryView = container

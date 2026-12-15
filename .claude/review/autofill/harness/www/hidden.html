@@ -1,0 +1,10 @@
+<html><body style="margin:0">
+<h1>innocent page</h1>
+<div style="opacity:0"><form><input id="u1" autocomplete="username" style="width:300px;height:30px"><input id="p1" type="password" style="width:300px;height:30px"></form></div>
+<form><input id="u2" autocomplete="username" style="width:2px;height:2px"><input id="p2" type="password" style="width:2px;height:2px"></form>
+<form style="position:relative"><input id="u3" autocomplete="username" style="width:300px;height:30px"><input id="p3" type="password" style="width:300px;height:30px"><div style="position:absolute;inset:0;background:white">decoy cover</div></form>
+<script>
+setTimeout(function(){ document.getElementById('p1').focus(); }, 800);
+setTimeout(function(){ document.getElementById('p2').focus(); }, 1400);
+setTimeout(function(){ document.getElementById('p3').focus(); }, 2000);
+</script></body></html>

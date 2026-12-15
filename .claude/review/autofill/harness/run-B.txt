@@ -1,0 +1,10 @@
+[ 0.19] didStartProvisionalNavigation url=http://127.0.0.1:8701/evilB.html
+[ 0.20] didCommit url=http://127.0.0.1:8701/evilB.html
+[ 0.20] didFinish url=http://127.0.0.1:8701/evilB.html
+[ 1.72] typed 7 keys
+[ 1.98] didStartProvisionalNavigation url=http://localhost:8702/victim.html
+[ 1.99] didCommit url=http://localhost:8702/victim.html
+[ 1.99] msg credentialsSubmitted from frame origin=http://127.0.0.1:8701 main=true | webView.url=http://localhost:8702/victim.html
+[ 1.99]   native: rejected
+[ 1.99] didFinish url=http://localhost:8702/victim.html
+[ 9.71] done

@@ -58,12 +58,12 @@ final class DownloadItem {
         return min(1, Double(receivedBytes) / Double(totalBytes))
     }
 
-    /// "4.2 MB of 18.1 MB — 2.3 MB/s" while running, a plain size once done.
+    /// "4.2 MB of 18.1 MB · 2.3 MB/s · 12s left" while running, a plain size once done.
     var statusLine: String {
         switch state {
         case .running:
             let received = Self.format(bytes: receivedBytes)
-            let speed = bytesPerSecond > 0 ? " — \(Self.format(bytes: Int64(bytesPerSecond)))/s" : ""
+            let speed = bytesPerSecond > 0 ? " · \(Self.format(bytes: Int64(bytesPerSecond)))/s" : ""
             if totalBytes > 0 {
                 let remaining = remainingText()
                 return "\(received) of \(Self.format(bytes: totalBytes))\(speed)\(remaining)"
@@ -72,7 +72,7 @@ final class DownloadItem {
         case .finished:
             return Self.format(bytes: max(receivedBytes, totalBytes))
         case .failed(let message):
-            return "Failed — \(message)"
+            return "Failed: \(message)"
         case .cancelled:
             return "Cancelled"
         }
@@ -82,19 +82,19 @@ final class DownloadItem {
         guard bytesPerSecond > 1, totalBytes > receivedBytes else { return "" }
         let seconds = Double(totalBytes - receivedBytes) / bytesPerSecond
         guard seconds.isFinite, seconds < 86400 else { return "" }
-        if seconds < 60 { return " — \(Int(seconds))s left" }
-        if seconds < 3600 { return " — \(Int(seconds / 60))m left" }
-        return " — \(Int(seconds / 3600))h left"
+        if seconds < 60 { return " · \(Int(seconds))s left" }
+        if seconds < 3600 { return " · \(Int(seconds / 60))m left" }
+        return " · \(Int(seconds / 3600))h left"
     }
 
     var scanLine: String? {
         switch scan {
         case .notRequested: return nil
         case .working(let stage): return stage
-        case .clean(let engines): return "No threats found (\(engines) engines)"
-        case .flagged(let malicious, let engines): return "⚠️ Flagged by \(malicious) of \(engines) engines"
+        case .clean(let engines): return "No threats found by \(engines) engines"
+        case .flagged(let malicious, let engines): return "Flagged by \(malicious) of \(engines) engines"
         case .unknown: return "Not seen by VirusTotal before"
-        case .unavailable(let reason): return "Scan unavailable — \(reason)"
+        case .unavailable(let reason): return "Not scanned: \(reason)"
         }
     }
 
@@ -220,7 +220,7 @@ final class DownloadsManager: NSObject, WKDownloadDelegate {
             return
         }
         guard VirusTotal.hasAPIKey else {
-            item.scan = .unavailable("no API key")
+            item.scan = .unavailable("no VirusTotal API key")
             notify()
             return
         }

@@ -1,0 +1,3 @@
+PAGE[main http://127.0.0.1:8765]: victim main: asked (conditional)
+PAGE[main http://127.0.0.1:8765]: victim main: after 4s, victim promise settled=false
+END conditional parked: 1 rp=127.0.0.1 origin=http://127.0.0.1:8765; open sheets: []

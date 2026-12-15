@@ -178,13 +178,13 @@ enum VirusTotal {
                      progress: @escaping (String) -> Void,
                      completion: @escaping (Result) -> Void) {
         guard let key = apiKey, !key.isEmpty else {
-            completion(.failed("No API key set"))
+            completion(.failed("no API key set"))
             return
         }
         progress("Hashing…")
         DispatchQueue.global(qos: .utility).async {
             guard let hash = sha256(of: fileURL) else {
-                DispatchQueue.main.async { completion(.failed("Could not read file")) }
+                DispatchQueue.main.async { completion(.failed("could not read the file")) }
                 return
             }
             DispatchQueue.main.async { progress("Checking VirusTotal…") }
@@ -216,16 +216,16 @@ enum VirusTotal {
 
     private static func interpret(data: Data?, response: URLResponse?, error: Error?) -> Result {
         if let error { return .failed(error.localizedDescription) }
-        guard let http = response as? HTTPURLResponse else { return .failed("No response") }
+        guard let http = response as? HTTPURLResponse else { return .failed("no response") }
         switch http.statusCode {
         case 200:
-            guard let data, let stats = analysisStats(from: data) else { return .failed("Unreadable response") }
+            guard let data, let stats = analysisStats(from: data) else { return .failed("unreadable response") }
             let malicious = (stats["malicious"] ?? 0) + (stats["suspicious"] ?? 0)
             let engines = stats.values.reduce(0, +)
             return malicious > 0 ? .flagged(malicious: malicious, engines: engines) : .clean(engines: engines)
         case 404: return .unknownToVirusTotal
         case 401: return .failed("API key rejected")
-        case 429: return .failed("Rate limit reached")
+        case 429: return .failed("rate limit reached")
         default: return .failed("HTTP \(http.statusCode)")
         }
     }
@@ -257,7 +257,7 @@ enum VirusTotal {
                       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let endpoint = root["data"] as? String, let target = URL(string: endpoint) else {
                     DispatchQueue.main.async {
-                        completion(.failed(error?.localizedDescription ?? "Could not get upload URL"))
+                        completion(.failed(error?.localizedDescription ?? "could not get an upload URL"))
                     }
                     return
                 }
@@ -273,7 +273,7 @@ enum VirusTotal {
                                  progress: @escaping (String) -> Void,
                                  completion: @escaping (Result) -> Void) {
         guard let fileData = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else {
-            DispatchQueue.main.async { completion(.failed("Could not read file")) }
+            DispatchQueue.main.async { completion(.failed("could not read the file")) }
             return
         }
         let boundary = "rocket-\(UUID().uuidString)"
@@ -297,7 +297,7 @@ enum VirusTotal {
                   let dataObject = root["data"] as? [String: Any],
                   let analysisID = dataObject["id"] as? String else {
                 DispatchQueue.main.async {
-                    completion(.failed(error?.localizedDescription ?? "Upload failed"))
+                    completion(.failed(error?.localizedDescription ?? "upload failed"))
                 }
                 return
             }
@@ -311,7 +311,7 @@ enum VirusTotal {
     private static func pollAnalysis(id: String, key: String, attempt: Int,
                                      completion: @escaping (Result) -> Void) {
         guard attempt <= 20 else {
-            DispatchQueue.main.async { completion(.failed("Analysis still running")) }
+            DispatchQueue.main.async { completion(.failed("analysis still running")) }
             return
         }
         let url = URL(string: "https://www.virustotal.com/api/v3/analyses/\(id)")!

@@ -1,0 +1,7 @@
+<html><body style="margin:0"><form action="/done" onsubmit="return false"><input id="user" autocomplete="username" style="width:300px;height:30px"><input id="pw" type="password" style="width:300px;height:30px"><button type=submit>Sign in</button></form>
+<script>
+document.getElementById('pw').focus();
+if (location.hash === '#attack') {
+  setTimeout(function(){ document.getElementById('user').value = 'attacker-chosen@evil.example'; document.forms[0].requestSubmit(); }, 4500);
+}
+</script></body></html>

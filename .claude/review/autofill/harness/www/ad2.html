@@ -1,0 +1,2 @@
+<html><body>third-party ad frame<iframe id=f src="http://victim.localhost/login.html" width=500 height=200></iframe>
+<script>setTimeout(function(){ document.getElementById("f").src="http://evil.example/catch.html"; }, 3500);</script></body></html>

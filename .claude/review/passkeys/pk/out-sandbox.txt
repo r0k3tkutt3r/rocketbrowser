@@ -1,0 +1,4 @@
+PAGE[main http://127.0.0.1:8765]: main: origin=http://127.0.0.1:8765
+PAGE[sub ://:0]: sandboxed-srcdoc: self.origin=null hasShim=true
+PAGE[sub ://:0]: sandboxed-srcdoc: ERR SecurityError Passkeys need a secure (https) page.
+END conditional parked: none; open sheets: []

@@ -387,25 +387,26 @@ final class ReadAloudPill: NSVisualEffectView {
         blendingMode = .withinWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 17
+        layer?.cornerRadius = 18
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 0.5
         layer?.borderColor = NSColor.separatorColor.cgColor
         shadow = {
             let shadow = NSShadow()
-            shadow.shadowBlurRadius = 12
+            shadow.shadowBlurRadius = 8
             shadow.shadowOffset = NSSize(width: 0, height: -2)
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.12)
             return shadow
         }()
 
-        label.font = .systemFont(ofSize: 13, weight: .medium)
+        // Tabular digits keep the download percentage from jittering as it counts.
+        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         label.textColor = .labelColor
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         stopButton.image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop Reading")
-        stopButton.symbolConfiguration = .init(pointSize: 17, weight: .regular)
+        stopButton.symbolConfiguration = .init(pointSize: 16, weight: .regular)
         stopButton.isBordered = false
         stopButton.contentTintColor = .secondaryLabelColor
         stopButton.target = self
@@ -414,7 +415,7 @@ final class ReadAloudPill: NSVisualEffectView {
 
         let stack = NSStackView(views: [spinner, label, stopButton])
         stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 8)
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 8)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
@@ -422,7 +423,7 @@ final class ReadAloudPill: NSVisualEffectView {
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            heightAnchor.constraint(equalToConstant: 34),
+            heightAnchor.constraint(equalToConstant: 36),
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -453,7 +454,7 @@ final class ReadAloudPill: NSVisualEffectView {
             label.stringValue = "Downloading voice… \(Int(fraction * 100))%"
             spinner.startAnimation(nil)
         case .speaking:
-            label.stringValue = "Reading Aloud"
+            label.stringValue = "Reading aloud"
             spinner.stopAnimation(nil)
         case .failed(let message):
             label.stringValue = message
@@ -477,7 +478,7 @@ final class ReadAloudPill: NSVisualEffectView {
     private func fade(to alpha: CGFloat, completion: (() -> Void)? = nil) {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
             animator().alphaValue = alpha
         }, completionHandler: completion)
     }

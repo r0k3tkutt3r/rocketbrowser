@@ -1,0 +1,7 @@
+[ 0.18] didStartProvisionalNavigation url=http://evil.example/evilA2.html
+[ 0.32] didCommit url=http://evil.example/evilA2.html
+[ 0.32] didFinish url=http://evil.example/evilA2.html
+[ 0.67] didStartProvisionalNavigation url=http://victim.localhost/slow?t=12
+[ 1.23] msg fieldFocused from frame origin=http://evil.example:0 main=true | webView.url=http://victim.localhost/slow?t=12
+[ 1.23]   native: rejected
+[ 9.70] done

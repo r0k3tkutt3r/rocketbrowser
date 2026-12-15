@@ -1,0 +1,6 @@
+[ 0.17] didStartProvisionalNavigation url=http://localhost:8702/top.html
+[ 0.17] didCommit url=http://localhost:8702/top.html
+[ 0.19] didFinish url=http://localhost:8702/top.html
+[ 1.59] msg fieldFocused from frame origin=http://localhost:8702 main=false | webView.url=http://localhost:8702/top.html
+[ 1.59]   native: rejected
+[ 9.69] done

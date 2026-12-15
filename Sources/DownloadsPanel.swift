@@ -11,7 +11,7 @@ final class SegmentedProgressView: NSView {
         }
     }
 
-    private let gap: CGFloat = 3
+    private let gap: CGFloat = 2
 
     override var isFlipped: Bool { true }
 
@@ -39,7 +39,7 @@ final class SegmentedProgressView: NSView {
     }
 }
 
-/// One row in the downloads popover: name, progress, "4.2 MB of 18 MB — 2.3 MB/s", and the
+/// One row in the downloads popover: name, progress, "4.2 MB of 18 MB · 2.3 MB/s", and the
 /// VirusTotal verdict when there is one. A chunked download shows its four connections as a
 /// split bar with the aggregate total underneath; everything else keeps the single bar.
 final class DownloadRowView: NSView {
@@ -47,11 +47,13 @@ final class DownloadRowView: NSView {
     private let icon = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
+    private let scanIcon = NSImageView()
     private let scanLabel = NSTextField(labelWithString: "")
     private let progress = NSProgressIndicator()
     private let chunkBars = SegmentedProgressView()
     private let totalBar = SegmentedProgressView()
     private let barsStack = NSStackView()
+    private lazy var barsTop = barsStack.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 4)
     private let actionButton = NSButton()
     private var item: DownloadItem?
 
@@ -59,13 +61,16 @@ final class DownloadRowView: NSView {
         super.init(frame: frameRect)
 
         icon.imageScaling = .scaleProportionallyDown
-        nameLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        nameLabel.font = .systemFont(ofSize: 13, weight: .medium)
         nameLabel.lineBreakMode = .byTruncatingMiddle
-        statusLabel.font = .systemFont(ofSize: 10)
+        statusLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
-        scanLabel.font = .systemFont(ofSize: 10)
+        scanLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         scanLabel.lineBreakMode = .byTruncatingTail
+        scanIcon.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        // The label already carries the verdict in words; the symbol is decoration.
+        scanIcon.setAccessibilityElement(false)
 
         progress.isIndeterminate = false
         progress.minValue = 0
@@ -81,52 +86,57 @@ final class DownloadRowView: NSView {
         // A stack so the split bar can collapse out of layout entirely for the ordinary
         // single-connection case, rather than leaving a gap behind a hidden view.
         barsStack.orientation = .vertical
-        barsStack.spacing = 3
+        barsStack.spacing = 2
         barsStack.alignment = .leading
         barsStack.addArrangedSubview(chunkBars)
         barsStack.addArrangedSubview(totalBar)
         barsStack.addArrangedSubview(progress)
 
-        for view in [icon, nameLabel, statusLabel, scanLabel, barsStack, actionButton] as [NSView] {
+        for view in [icon, nameLabel, statusLabel, scanIcon, scanLabel, barsStack, actionButton] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 28),
-            icon.heightAnchor.constraint(equalToConstant: 28),
+            icon.widthAnchor.constraint(equalToConstant: 32),
+            icon.heightAnchor.constraint(equalToConstant: 32),
 
-            nameLabel.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-            nameLabel.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 9),
+            nameLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            nameLabel.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
             nameLabel.trailingAnchor.constraint(equalTo: actionButton.leadingAnchor, constant: -8),
 
-            barsStack.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 4),
+            barsTop,
             barsStack.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
             barsStack.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
 
             // The per-connection bars sit thinner than the aggregate below them, so the
             // total reads as the headline and the four chunks as the detail.
             chunkBars.widthAnchor.constraint(equalTo: barsStack.widthAnchor),
-            chunkBars.heightAnchor.constraint(equalToConstant: 3),
+            chunkBars.heightAnchor.constraint(equalToConstant: 2),
             totalBar.widthAnchor.constraint(equalTo: barsStack.widthAnchor),
-            totalBar.heightAnchor.constraint(equalToConstant: 5),
+            totalBar.heightAnchor.constraint(equalToConstant: 4),
             progress.widthAnchor.constraint(equalTo: barsStack.widthAnchor),
             progress.heightAnchor.constraint(equalToConstant: 4),
 
-            statusLabel.topAnchor.constraint(equalTo: barsStack.bottomAnchor, constant: 3),
+            statusLabel.topAnchor.constraint(equalTo: barsStack.bottomAnchor, constant: 4),
             statusLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
             statusLabel.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
 
-            scanLabel.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 1),
-            scanLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
-            scanLabel.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
-            scanLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -7),
+            scanIcon.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
+            scanIcon.centerYAnchor.constraint(equalTo: scanLabel.centerYAnchor),
+            scanIcon.widthAnchor.constraint(equalToConstant: 12),
+            scanIcon.heightAnchor.constraint(equalToConstant: 12),
 
-            actionButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            scanLabel.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 2),
+            scanLabel.leadingAnchor.constraint(equalTo: scanIcon.trailingAnchor, constant: 4),
+            scanLabel.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
+            scanLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -8),
+
+            actionButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             actionButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            actionButton.widthAnchor.constraint(equalToConstant: 22),
-            actionButton.heightAnchor.constraint(equalToConstant: 22),
+            actionButton.widthAnchor.constraint(equalToConstant: 24),
+            actionButton.heightAnchor.constraint(equalToConstant: 24),
         ])
     }
 
@@ -145,32 +155,38 @@ final class DownloadRowView: NSView {
         let fractions = running ? (item.chunked?.chunkFractions ?? []) : []
         let isSplit = fractions.count > 1
 
+        // The drawn bar carries every determinate case so single and split downloads share
+        // one 4pt bar; the system indicator is kept only for its indeterminate animation.
+        let indeterminate = running && !isSplit && item.totalBytes <= 0
         chunkBars.isHidden = !isSplit
-        totalBar.isHidden = !isSplit
-        progress.isHidden = running ? isSplit : true
+        totalBar.isHidden = indeterminate || !running
+        barsTop.constant = running ? 4 : 0
+        progress.isHidden = !indeterminate
 
-        if isSplit {
-            chunkBars.fractions = fractions
-            totalBar.fractions = [item.fractionCompleted]
-        } else if running {
-            if item.totalBytes > 0 {
-                progress.isIndeterminate = false
-                progress.doubleValue = item.fractionCompleted
-            } else {
-                progress.isIndeterminate = true
-                progress.startAnimation(nil)
-            }
+        if isSplit { chunkBars.fractions = fractions }
+        totalBar.fractions = running ? [item.fractionCompleted] : []
+        if indeterminate {
+            progress.isIndeterminate = true
+            progress.startAnimation(nil)
         }
 
         if let line = item.scanLine {
-            scanLabel.isHidden = false
-            scanLabel.stringValue = line
+            let symbol: String
+            let tint: NSColor
             switch item.scan {
-            case .flagged: scanLabel.textColor = .systemRed
-            case .clean: scanLabel.textColor = .systemGreen
-            default: scanLabel.textColor = .tertiaryLabelColor
+            case .flagged: (symbol, tint) = ("exclamationmark.triangle.fill", .systemRed)
+            case .clean: (symbol, tint) = ("checkmark.shield", .secondaryLabelColor)
+            case .working: (symbol, tint) = ("shield", .tertiaryLabelColor)
+            default: (symbol, tint) = ("shield.slash", .tertiaryLabelColor)
             }
+            scanIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            scanIcon.contentTintColor = tint
+            scanLabel.textColor = tint
+            scanLabel.stringValue = line
+            scanIcon.isHidden = false
+            scanLabel.isHidden = false
         } else {
+            scanIcon.isHidden = true
             scanLabel.isHidden = true
             scanLabel.stringValue = ""
         }
@@ -211,7 +227,7 @@ final class TopAnchoredClipView: NSClipView {
 final class DownloadsViewController: NSViewController {
 
     private let stack = NSStackView()
-    private let emptyLabel = NSTextField(labelWithString: "No downloads yet")
+    private let emptyLabel = NSTextField(labelWithString: "No downloads since Rocket opened")
     private let clearButton = NSButton()
     private var observer: NSObjectProtocol?
 
@@ -232,8 +248,8 @@ final class DownloadsViewController: NSViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(scrollView)
 
-        emptyLabel.font = .systemFont(ofSize: 12)
-        emptyLabel.textColor = .tertiaryLabelColor
+        emptyLabel.font = .systemFont(ofSize: 13)
+        emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(emptyLabel)
 
@@ -259,11 +275,11 @@ final class DownloadsViewController: NSViewController {
             stack.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             stack.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
             emptyLabel.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor, constant: -12),
+            emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
             separator.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            separator.bottomAnchor.constraint(equalTo: clearButton.topAnchor, constant: -6),
-            clearButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
+            separator.bottomAnchor.constraint(equalTo: clearButton.topAnchor, constant: -8),
+            clearButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
             clearButton.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -8),
         ])
         view = container
@@ -290,8 +306,9 @@ final class DownloadsViewController: NSViewController {
     /// Rows are taller when a scan verdict has to fit underneath the status line, and
     /// taller again when a chunked download needs the split bar as well as the total.
     private func height(for item: DownloadItem) -> CGFloat {
-        var height: CGFloat = item.scanLine == nil ? 56 : 68
-        if item.state == .running, (item.chunked?.chunkFractions.count ?? 0) > 1 { height += 7 }
+        var height: CGFloat = item.scanLine == nil ? 52 : 68
+        if item.state == .running { height += 8 }
+        if item.state == .running, (item.chunked?.chunkFractions.count ?? 0) > 1 { height += 4 }
         return height
     }
 
@@ -314,7 +331,7 @@ final class DownloadsViewController: NSViewController {
 
         // Grow with the list rather than reserving a fixed slab of empty space.
         let listHeight = items.isEmpty ? 56 : items.reduce(0) { $0 + height(for: $1) }
-        let footer: CGFloat = 42
+        let footer: CGFloat = 40
         preferredContentSize = NSSize(width: 380, height: min(listHeight + footer, 380))
     }
 

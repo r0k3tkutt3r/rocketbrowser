@@ -172,7 +172,7 @@ final class BrowserWindowController: NSWindowController {
         content.addSubview(findBar)
         content.addSubview(webViewHost)
         content.addSubview(progressBar)
-        bookmarksBarHeight = bookmarksBar.heightAnchor.constraint(equalToConstant: 30)
+        bookmarksBarHeight = bookmarksBar.heightAnchor.constraint(equalToConstant: 28)
         // Zero-height while hidden, matching how the bookmarks bar collapses.
         findBarHeight = findBar.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
@@ -191,7 +191,7 @@ final class BrowserWindowController: NSWindowController {
             progressBar.topAnchor.constraint(equalTo: webViewHost.topAnchor),
             progressBar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             progressBar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            progressBar.heightAnchor.constraint(equalToConstant: 3),
+            progressBar.heightAnchor.constraint(equalToConstant: 2),
         ])
         window.contentView = content
         // Give the host its first size now so the web view starts at full size instead
@@ -284,7 +284,8 @@ final class BrowserWindowController: NSWindowController {
     // MARK: - Setup
 
     private func configureURLField() {
-        urlField.placeholderString = "Search or enter website address"
+        urlField.placeholderString = isPrivate
+            ? "Search DuckDuckGo or enter address" : "Search or enter address"
         urlField.bezelStyle = .roundedBezel
         urlField.font = .systemFont(ofSize: 13)
         urlField.usesSingleLineMode = true
@@ -340,9 +341,8 @@ final class BrowserWindowController: NSWindowController {
 
     private func updateDownloadsItem() {
         let active = DownloadsManager.shared.hasActiveDownloads
-        downloadsButton?.image = NSImage(
-            systemSymbolName: active ? "arrow.down.circle.fill" : "arrow.down.circle",
-            accessibilityDescription: "Downloads")
+        downloadsButton?.image = Self.toolbarImage(
+            active ? "arrow.down.circle.fill" : "arrow.down.circle", label: "Downloads")
     }
 
     // MARK: - Passwords
@@ -542,7 +542,9 @@ final class BrowserWindowController: NSWindowController {
         let pageTitle = webView.title ?? ""
         let fallback = webView.url?.host ?? "New Tab"
         let title = pageTitle.isEmpty ? fallback : pageTitle
-        window?.title = (isPrivate ? "🕶 " : "") + title
+        // No marker in the title: an incognito window is always dark and never merges
+        // with normal tabs, so its chrome already says private on every tab.
+        window?.title = title
     }
 
     private func syncURLField(force: Bool = false) {
@@ -558,22 +560,21 @@ final class BrowserWindowController: NSWindowController {
     func updateBookmarksBarVisibility() {
         let show = UserDefaults.standard.object(forKey: "ShowBookmarksBar") as? Bool ?? true
         bookmarksBar.isHidden = !show
-        bookmarksBarHeight.constant = show ? 30 : 0
+        bookmarksBarHeight.constant = show ? 28 : 0
     }
 
     private func updateReloadItem() {
         let symbol = webView.isLoading ? "xmark" : "arrow.clockwise"
         let label = webView.isLoading ? "Stop" : "Reload"
-        reloadToolbarItem?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        reloadToolbarItem?.image = Self.toolbarImage(symbol, label: label)
         reloadToolbarItem?.label = label
         reloadToolbarItem?.toolTip = label
     }
 
     private func updateBookmarkItem() {
         let bookmarked = webView.url.map { BookmarkStore.shared.containsBookmark(url: $0.absoluteString) } ?? false
-        bookmarkToolbarItem?.image = NSImage(
-            systemSymbolName: bookmarked ? "star.fill" : "star",
-            accessibilityDescription: "Bookmark")
+        bookmarkToolbarItem?.image = Self.toolbarImage(bookmarked ? "star.fill" : "star",
+                                                       label: "Bookmark")
     }
 
     // MARK: - Loading
@@ -796,11 +797,19 @@ final class BrowserWindowController: NSWindowController {
         <meta charset="utf-8">
         <meta name="color-scheme" content="light dark">
         <style>
-            body { font-family: -apple-system, sans-serif; display: flex; align-items: center;
-                   justify-content: center; height: 90vh; }
-            main { text-align: center; max-width: 34em; opacity: 0.75; }
-            h1 { font-size: 1.3em; }
-            .url { word-break: break-all; font-size: 0.85em; }
+            :root { --bg: #fafafa; --text: #171717; --muted: #525252; --faint: #737373; }
+            @media (prefers-color-scheme: dark) {
+                :root { --bg: #141415; --text: #ededed; --muted: #a1a1a6; --faint: #85858b; }
+            }
+            html { background: var(--bg); }
+            body { margin: 0; min-height: 100vh; display: flex; align-items: center;
+                   justify-content: center; color: var(--text);
+                   font: 13px/20px -apple-system, BlinkMacSystemFont, sans-serif; }
+            main { max-width: 480px; padding: 32px; }
+            h1 { margin: 0 0 8px; font-size: 20px; line-height: 28px; font-weight: 500; }
+            p { margin: 0; color: var(--muted); }
+            .url { margin-top: 16px; color: var(--faint); word-break: break-all;
+                   font: 12px/16px ui-monospace, "SF Mono", Menlo, monospace; }
         </style>
         <main>
             <h1>Rocket can’t open this page</h1>
@@ -916,8 +925,7 @@ extension BrowserWindowController: NSToolbarDelegate {
         case ItemID.passwords:
             // A custom view for the same reason as downloads below: the account menu
             // and the save bubble both need a concrete anchor.
-            let button = NSButton(image: NSImage(systemSymbolName: "key.fill",
-                                                 accessibilityDescription: "Passwords")!,
+            let button = NSButton(image: Self.toolbarImage("key", label: "Passwords")!,
                                   target: self, action: #selector(showPasswordsMenu(_:)))
             button.bezelStyle = .texturedRounded
             button.setButtonType(.momentaryPushIn)
@@ -930,8 +938,7 @@ extension BrowserWindowController: NSToolbarDelegate {
         case ItemID.downloads:
             // A custom view (not a plain image item) so the popover always has a
             // concrete anchor to attach to.
-            let button = NSButton(image: NSImage(systemSymbolName: "arrow.down.circle",
-                                                 accessibilityDescription: "Downloads")!,
+            let button = NSButton(image: Self.toolbarImage("arrow.down.circle", label: "Downloads")!,
                                   target: self, action: #selector(showDownloads(_:)))
             button.bezelStyle = .texturedRounded
             button.setButtonType(.momentaryPushIn)
@@ -947,8 +954,9 @@ extension BrowserWindowController: NSToolbarDelegate {
             item.label = "Address"
             item.view = urlField
             urlField.translatesAutoresizingMaskIntoConstraints = false
-            urlField.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
-            let preferred = urlField.widthAnchor.constraint(equalToConstant: 660)
+            urlField.widthAnchor.constraint(greaterThanOrEqualToConstant: 240).isActive = true
+            urlField.widthAnchor.constraint(lessThanOrEqualToConstant: 720).isActive = true
+            let preferred = urlField.widthAnchor.constraint(equalToConstant: 640)
             preferred.priority = .defaultLow
             preferred.isActive = true
             return item
@@ -957,10 +965,18 @@ extension BrowserWindowController: NSToolbarDelegate {
         }
     }
 
+    /// One configuration for every toolbar symbol, so the custom-view buttons (key,
+    /// downloads) draw at the same size and weight as the plain image items. Filled
+    /// variants mean an active state only: bookmarked, downloading.
+    static func toolbarImage(_ symbol: String, label: String) -> NSImage? {
+        NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+            .withSymbolConfiguration(.init(textStyle: .body, scale: .large))
+    }
+
     private func makeButton(_ identifier: NSToolbarItem.Identifier,
                             symbol: String, label: String, action: Selector) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: identifier)
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.image = Self.toolbarImage(symbol, label: label)
         item.label = label
         item.toolTip = label
         item.isBordered = true
@@ -1268,11 +1284,11 @@ extension BrowserWindowController: WKNavigationDelegate {
         alert.addButton(withTitle: "Sign In")
         alert.addButton(withTitle: "Cancel")
 
-        let userField = NSTextField(frame: NSRect(x: 0, y: 30, width: 240, height: 24))
+        let userField = NSTextField(frame: NSRect(x: 0, y: 32, width: 260, height: 24))
         userField.placeholderString = "Username"
-        let passwordField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        let passwordField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         passwordField.placeholderString = "Password"
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 58))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 56))
         container.addSubview(userField)
         container.addSubview(passwordField)
         alert.accessoryView = container
@@ -1350,7 +1366,7 @@ extension BrowserWindowController: WKUIDelegate {
         alert.informativeText = prompt
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         field.stringValue = defaultText ?? ""
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
@@ -1507,14 +1523,24 @@ extension BrowserWindowController {
         <meta name="color-scheme" content="light dark">
         <title>Source of \(htmlEscaped(url.absoluteString))</title>
         <style>
-            body { margin: 0; }
-            header { position: sticky; top: 0; padding: 8px 12px; background: Canvas;
-                     border-bottom: 1px solid GrayText; opacity: 0.85;
-                     font: 12px -apple-system, sans-serif; word-break: break-all; }
-            pre { margin: 0; padding: 12px; white-space: pre-wrap; word-break: break-word;
-                  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+            :root { --bg: #fafafa; --text: #171717; --muted: #525252; --faint: #737373;
+                    --hairline: rgba(23, 23, 23, .08); }
+            @media (prefers-color-scheme: dark) {
+                :root { --bg: #141415; --text: #ededed; --muted: #a1a1a6; --faint: #85858b;
+                        --hairline: rgba(237, 237, 237, .08); }
+            }
+            body { margin: 0; background: var(--bg); color: var(--text); }
+            header { position: sticky; top: 0; padding: 8px 16px; background: var(--bg);
+                     border-bottom: 1px solid var(--hairline); color: var(--muted);
+                     font: 12px/16px -apple-system, BlinkMacSystemFont, sans-serif;
+                     word-break: break-all; }
+            header .url { color: var(--faint);
+                          font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+            pre { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word;
+                  font: 12px/18px ui-monospace, "SF Mono", Menlo, monospace; }
         </style>
-        <header>Live DOM source of \(htmlEscaped(url.absoluteString))</header>
+        <header>Live DOM of <span class="url">\(htmlEscaped(url.absoluteString))</span>, \
+        not the bytes the server sent</header>
         <pre>\(htmlEscaped(html))</pre>
         """
         suppressHistoryOnce = true
@@ -1569,14 +1595,14 @@ extension BrowserWindowController {
         let alert = NSAlert()
         alert.messageText = "Watch this value?"
         alert.informativeText = """
-        Rocket will reload \(url.host ?? url.absoluteString) in the background on its own \
-        and tell you when this changes:
+        Rocket reloads \(url.host ?? url.absoluteString) in the background and tells you \
+        when this changes:
 
         \(value.prefix(140))
         """
         alert.addButton(withTitle: "Watch")
         alert.addButton(withTitle: "Cancel")
-        let interval = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 25))
+        let interval = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 25))
         interval.addItems(withTitles: PageWatch.intervals.map(\.title))
         interval.selectItem(at: 1)
         alert.accessoryView = interval
@@ -1601,8 +1627,8 @@ extension BrowserWindowController {
         let alert = NSAlert()
         alert.messageText = "Add to a comparison"
         alert.informativeText = """
-        Rocket will keep rechecking this on \(url.host ?? url.absoluteString) and line it \
-        up against everything else in the same comparison, cheapest first:
+        Rocket rechecks this on \(url.host ?? url.absoluteString) and ranks it against the \
+        rest of the comparison, cheapest first:
 
         \(value.prefix(140))
         """
@@ -1621,7 +1647,8 @@ extension BrowserWindowController {
         fields.orientation = .vertical
         fields.alignment = .leading
         fields.spacing = 4
-        fields.frame = NSRect(x: 0, y: 0, width: 260, height: 108)
+        fields.setCustomSpacing(12, after: name)
+        fields.frame = NSRect(x: 0, y: 0, width: 260, height: fields.fittingSize.height)
         alert.accessoryView = fields
         alert.window.initialFirstResponder = name
 
@@ -1654,9 +1681,9 @@ extension BrowserWindowController {
         let alert = NSAlert()
         alert.messageText = "Nothing to watch here"
         alert.informativeText = """
-        Select the value you want watched — a price, a stock line, a number — and try \
-        again. Rocket also has to be able to find that exact spot on the page days from \
-        now, and it could not pin down this selection.
+        Select the value you want watched, such as a price or a stock count, and try \
+        again. Rocket has to find that exact spot on the page days from now, and it \
+        could not pin down this selection.
         """
         alert.beginSheetModal(for: window)
     }

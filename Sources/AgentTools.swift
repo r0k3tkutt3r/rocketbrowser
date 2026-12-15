@@ -134,13 +134,27 @@ private func jsMessage(_ error: Error) -> String {
 /// dictionary is rendered as JSON, and everything else (`String`, `NSNumber`, `Bool`)
 /// already prints sensibly with `String(describing:)`.
 private func describeJSValue(_ value: Any) -> String {
-    if value is NSNull { return "undefined" }
+    // JS `undefined` arrives as an Optional.none boxed in Any, which would print "nil".
+    let mirror = Mirror(reflecting: value)
+    if value is NSNull || (mirror.displayStyle == .optional && mirror.children.isEmpty) {
+        return "undefined (nothing was returned: js is a function body, so write `return document.title`)"
+    }
     if JSONSerialization.isValidJSONObject(value),
        let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
        let json = String(data: data, encoding: .utf8) {
         return json
     }
     return String(describing: value)
+}
+
+/// Models trained on Playwright/Puppeteer send `() => document.title` instead of a function
+/// body. As a body that only creates a function and returns undefined, so call it instead.
+private func evaluateBody(_ js: String) -> String {
+    let trimmed = js.trimmingCharacters(in: .whitespacesAndNewlines)
+    let functionExpression = #"^(async\s+)?(function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)"#
+    guard trimmed.range(of: functionExpression, options: .regularExpression) != nil else { return js }
+    let body = trimmed.hasSuffix(";") ? String(trimmed.dropLast()) : trimmed
+    return "return await (\(body))();"
 }
 
 /// The MCP tool table an AI agent drives Rocket through, plus the page scripts `snapshot`,
@@ -359,7 +373,7 @@ enum AgentTools {
             description: """
                 Run JavaScript on the page for anything the other tools don't cover — scrolling, \
                 history.back(), reading attributes. js is the body of an async function: use return \
-                for a value, await is allowed.
+                for a value, await is allowed. An arrow function such as `() => document.title` is called for you.
                 """,
             inputSchema: [
                 "type": "object",
@@ -375,7 +389,7 @@ enum AgentTools {
                     return
                 }
                 withTab(args, context, done) { controller in
-                    controller.webView.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { result in
+                    controller.webView.callAsyncJavaScript(evaluateBody(js), arguments: [:], in: nil, in: .page) { result in
                         switch result {
                         case .failure(let error):
                             done(.failure(AgentError(jsMessage(error))))
@@ -389,7 +403,7 @@ enum AgentTools {
 
         AgentTool(
             name: "screenshot",
-            description: "PNG screenshot of the tab's last painted frame. Background tabs may be stale.",
+            description: "PNG screenshot of the tab's last painted frame. Background tabs may be stale. Use read and snapshot first: a text-only model cannot see the image.",
             inputSchema: [
                 "type": "object",
                 "properties": ["tab": ["type": "integer", "description": "Tab id from `tabs`. Defaults to the front tab."]]
@@ -462,8 +476,11 @@ enum AgentTools {
 
         function isVisible(el) {
             if (el.matches('input[type=hidden]')) { return false; }
+            // No checkOpacity: custom widgets (math editors, rich inputs) keep their real
+            // <input> inside a transparent or 1px container, and hiding it left the model
+            // nothing to type into.
             return el.checkVisibility
-                ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+                ? el.checkVisibility({ checkVisibilityCSS: true })
                 : el.getClientRects().length > 0;
         }
 

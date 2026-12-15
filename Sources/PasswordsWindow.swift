@@ -113,9 +113,10 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         secureField.placeholderString = "Password"
         plainField.isHidden = true
         for field in [siteField, usernameField, secureField, plainField] { field.delegate = self }
+        for field in [secureField, plainField] { field.configureForPassword() }
 
         passwordRow.orientation = .horizontal
-        passwordRow.spacing = 6
+        passwordRow.spacing = 8
         passwordRow.addArrangedSubview(secureField)
         passwordRow.addArrangedSubview(plainField)
         passwordRow.addArrangedSubview(revealButton)
@@ -124,7 +125,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         plainField.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         notesView.isRichText = false
-        notesView.font = .systemFont(ofSize: 12)
+        notesView.font = .systemFont(ofSize: 13)
         notesView.textContainerInset = NSSize(width: 4, height: 4)
         notesScroll.documentView = notesView
         notesScroll.hasVerticalScroller = true
@@ -135,7 +136,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         otpLabel.isSelectable = true
 
         grid.rowSpacing = 8
-        grid.columnSpacing = 10
+        grid.columnSpacing = 12
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 0).width = 96
         grid.translatesAutoresizingMaskIntoConstraints = false
@@ -147,8 +148,8 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         addSubview(buttons)
         saveButton.keyEquivalent = "\r"
 
-        placeholder.textColor = .tertiaryLabelColor
-        placeholder.font = .systemFont(ofSize: 15)
+        placeholder.textColor = .secondaryLabelColor
+        placeholder.font = .systemFont(ofSize: 13)
         placeholder.translatesAutoresizingMaskIntoConstraints = false
         addSubview(placeholder)
 
@@ -160,12 +161,12 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         deleteButton.target = self; deleteButton.action = #selector(deleteTapped)
 
         NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: topAnchor, constant: 20),
+            grid.topAnchor.constraint(equalTo: topAnchor, constant: 24),
             grid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             grid.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
             buttons.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            buttons.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            buttons.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
             placeholder.centerXAnchor.constraint(equalTo: centerXAnchor),
             placeholder.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -417,7 +418,7 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
         }
         tableView.dataSource = self
         tableView.delegate = self
-        tableView.rowHeight = 24
+        tableView.rowHeight = 28
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.allowsMultipleSelection = true
         tableView.doubleAction = #selector(openSelected)
@@ -446,16 +447,16 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
             searchField.topAnchor.constraint(equalTo: left.topAnchor, constant: 12),
             searchField.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 12),
             searchField.trailingAnchor.constraint(equalTo: left.trailingAnchor, constant: -12),
-            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
+            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 8),
             scrollView.leadingAnchor.constraint(equalTo: left.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: left.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -8),
+            scrollView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12),
             emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
-            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -40),
+            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -48),
             buttons.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 12),
             buttons.trailingAnchor.constraint(equalTo: left.trailingAnchor, constant: -12),
-            buttons.bottomAnchor.constraint(equalTo: left.bottomAnchor, constant: -10),
+            buttons.bottomAnchor.constraint(equalTo: left.bottomAnchor, constant: -12),
         ])
 
         let split = NSSplitView()
@@ -508,11 +509,11 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
         tableView.selectRowIndexes(restored, byExtendingSelection: false)
 
         if store.needsRestore {
-            emptyLabel.stringValue = "This vault needs your recovery key. Use Tools → Passwords → Restore from Recovery Key…"
+            emptyLabel.stringValue = "This vault needs your recovery key\nChoose Tools ▸ Passwords ▸ Restore from Recovery Key…"
         } else if !store.isSetUp {
-            emptyLabel.stringValue = "No passwords saved yet.\nAdd one, import a CSV, or sign in to a site and choose Save."
+            emptyLabel.stringValue = "No passwords saved yet\nAdd one, import a CSV file, or sign in to a site and choose Save"
         } else if filtered.isEmpty {
-            emptyLabel.stringValue = query.isEmpty ? "No passwords saved yet." : "No matches."
+            emptyLabel.stringValue = query.isEmpty ? "No passwords saved yet" : "No passwords matching “\(searchField.stringValue)”"
         }
         emptyLabel.isHidden = !filtered.isEmpty
         exportButton.isEnabled = store.isSetUp && !store.entriesLoaded.isEmpty
@@ -532,6 +533,9 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
             cell.identifier = identifier
             let text = NSTextField(labelWithString: "")
             text.lineBreakMode = .byTruncatingTail
+            if identifier.rawValue == "used" {
+                text.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            }
             text.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(text)
             cell.textField = text
@@ -551,7 +555,7 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
                 cell.textField?.stringValue = entry.username
             }
         default:
-            cell.textField?.stringValue = entry.lastUsed.map { Self.relative.localizedString(for: $0, relativeTo: Date()) } ?? "—"
+            cell.textField?.stringValue = entry.lastUsed.map { Self.relative.localizedString(for: $0, relativeTo: Date()) } ?? "Never"
             cell.textField?.textColor = .secondaryLabelColor
         }
         return cell
@@ -694,5 +698,25 @@ extension PasswordsWindowController: NSWindowDelegate {
             NotificationCenter.default.removeObserver(observer)
             self.observer = nil
         }
+    }
+}
+
+extension NSFont {
+    /// JetBrains Mono tells 0/O and 1/l/I apart, which a revealed password needs. It is a
+    /// user-installed font, so a Mac without it gets the system monospace instead.
+    static func password(ofSize size: CGFloat) -> NSFont {
+        NSFont(name: "JetBrainsMono-Regular", size: size)
+            ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+}
+
+extension NSTextField {
+    /// One line that scrolls sideways, so a long password never wraps onto a second row.
+    func configureForPassword() {
+        font = .password(ofSize: 13)
+        usesSingleLineMode = true
+        lineBreakMode = .byClipping
+        cell?.wraps = false
+        cell?.isScrollable = true
     }
 }

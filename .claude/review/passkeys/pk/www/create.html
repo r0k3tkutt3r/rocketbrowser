@@ -1,0 +1,11 @@
+<!doctype html><html><body>
+<script>
+var L = function (s) { window.webkit.messageHandlers.log.postMessage('page: ' + s); };
+var dec = function (b) { return atob(b.replace(/-/g, '+').replace(/_/g, '/')); };
+navigator.credentials.create({ publicKey: {
+    rp: { name: 'x' }, user: { id: new Uint8Array([7, 7, 7]), name: 'new@x', displayName: 'New' },
+    challenge: new Uint8Array([5, 5, 5, 5]), pubKeyCredParams: [{ type: 'public-key', alg: -7 }] } })
+  .then(function (c) { L('CREATED id=' + c.id + ' clientDataJSON=' + dec(c.toJSON().response.clientDataJSON)); },
+        function (e) { L('create ERR ' + e.name + ' ' + e.message); });
+</script>
+</body></html>

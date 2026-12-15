@@ -94,7 +94,7 @@ enum ChromeImport {
         // shm file, and this is a private copy anyway.
         guard sqlite3_open_v2(db.path, &handle, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let handle else {
             sqlite3_close(handle)
-            throw ChromeImportError.unreadable("cannot open \(db.lastPathComponent)")
+            throw ChromeImportError.unreadable("Rocket couldn’t open Chrome’s \(db.lastPathComponent) file")
         }
         defer { sqlite3_close(handle) }
         var statement: OpaquePointer?
@@ -180,12 +180,12 @@ enum ChromeImport {
         switch SecItemCopyMatching(query as CFDictionary, &item) {
         case errSecSuccess:
             guard let data = item as? Data, let text = String(data: data, encoding: .utf8) else {
-                throw ChromeImportError.unreadable("unexpected keychain item")
+                throw ChromeImportError.unreadable("Chrome Safe Storage isn’t in the expected format")
             }
             return text
         case errSecItemNotFound: throw ChromeImportError.notInstalled
         case errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed: throw ChromeImportError.keychainDenied
-        case let status: throw ChromeImportError.unreadable("keychain error \(status)")
+        case let status: throw ChromeImportError.unreadable("The keychain returned error \(status)")
         }
     }
 

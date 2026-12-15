@@ -26,9 +26,10 @@ final class PasswordDropdownRow: NSView {
         didSet {
             let lit = isHighlighted && selectable
             layer?.backgroundColor = lit ? NSColor.selectedContentBackgroundColor.cgColor : NSColor.clear.cgColor
-            titleLabel.textColor = lit ? .white : (selectable ? .labelColor : .secondaryLabelColor)
-            subtitleLabel.textColor = lit ? .white.withAlphaComponent(0.8) : .secondaryLabelColor
-            iconView.contentTintColor = lit ? .white : .secondaryLabelColor
+            let onAccent = NSColor.alternateSelectedControlTextColor
+            titleLabel.textColor = lit ? onAccent : (selectable ? .labelColor : .secondaryLabelColor)
+            subtitleLabel.textColor = lit ? onAccent.withAlphaComponent(0.8) : .secondaryLabelColor
+            iconView.contentTintColor = lit ? onAccent : .secondaryLabelColor
         }
     }
 
@@ -36,8 +37,12 @@ final class PasswordDropdownRow: NSView {
         self.onClick = onClick
         super.init(frame: .zero)
         wantsLayer = true
+        // Panel radius 10 minus the 4pt inset the rows sit in.
+        layer?.cornerRadius = 6
         iconView.contentTintColor = .secondaryLabelColor
-        titleLabel.font = .systemFont(ofSize: 12.5)
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.symbolConfiguration = .init(pointSize: 13, weight: .regular)
+        titleLabel.font = .systemFont(ofSize: 13)
         titleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.font = .systemFont(ofSize: 11)
         subtitleLabel.textColor = .secondaryLabelColor
@@ -48,13 +53,14 @@ final class PasswordDropdownRow: NSView {
         }
         titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 14),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
             titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 8),
-            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
             subtitleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         addTrackingArea(NSTrackingArea(rect: .zero,
@@ -111,6 +117,7 @@ final class PasswordDropdown {
     private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 0),
                                 styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: true)
+    private static let rowHeight: CGFloat = 32
     private let stack = NSStackView()
     private var rows: [PasswordDropdownRow] = []
     private(set) var items: [PasswordDropdownItem] = []
@@ -132,13 +139,13 @@ final class PasswordDropdown {
         background.blendingMode = .behindWindow
         background.state = .active
         background.wantsLayer = true
-        background.layer?.cornerRadius = 8
+        background.layer?.cornerRadius = 10
         background.layer?.masksToBounds = true
 
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 0
-        stack.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+        stack.edgeInsets = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
         stack.translatesAutoresizingMaskIntoConstraints = false
         background.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -159,8 +166,8 @@ final class PasswordDropdown {
                       below anchor: NSRect, within visible: NSRect) -> NSRect {
         let margin: CGFloat = 4
         let x = min(max(anchor.minX, visible.minX + margin), max(visible.maxX - width - margin, visible.minX + margin))
-        let below = anchor.minY - height - 3
-        let above = anchor.maxY + 3
+        let below = anchor.minY - height - 4
+        let above = anchor.maxY + 4
         var y = below
         if below < visible.minY + margin {
             // No room underneath: put it over the field instead.
@@ -184,15 +191,15 @@ final class PasswordDropdown {
             let row = PasswordDropdownRow { [weak self] index in self?.accept(at: index) }
             row.translatesAutoresizingMaskIntoConstraints = false
             stack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-            row.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -8).isActive = true
+            row.heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
             rows.append(row)
         }
         while rows.count > items.count { rows.removeLast().removeFromSuperview() }
         for (index, item) in items.enumerated() { rows[index].update(with: item, index: index) }
 
         let width = min(max(anchor.width, 280), 440)
-        let height = CGFloat(items.count) * 30 + 8
+        let height = CGFloat(items.count) * Self.rowHeight + 8
         lastAnchor = anchor
         panel.setFrame(Self.frame(width: width, height: height, below: anchor,
                                   within: Self.visibleFrame(for: anchor, window: window)),

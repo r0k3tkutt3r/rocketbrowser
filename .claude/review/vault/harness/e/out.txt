@@ -1,0 +1,12 @@
+50 gated.ephemeralPublicKey -> setUp=true add=ok
+17 gated.keyBlob -> setUp=false add=fail
+33 gated.keyBlob -> setUp=true add=fail
+50 gated.sealed -> setUp=false add=fail
+50 recovery.salt -> setUp=true add=ok
+50 recovery.sealed -> setUp=true add=ok
+50 silent.ephemeralPublicKey -> setUp=false add=fail
+49 silent.keyBlob -> setUp=false add=fail
+1 silent.keyBlob -> setUp=true add=ok
+50 silent.sealed -> setUp=false add=fail
+no crash in 400 mutated loads
+control restore with right key on good file: success()

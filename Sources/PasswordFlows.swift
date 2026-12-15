@@ -89,8 +89,8 @@ enum PasswordFlows {
         intro.messageText = "Set Up Rocket Passwords"
         intro.informativeText = """
         Passwords are encrypted on this Mac and unlocked with Touch ID or your Mac login \
-        password. You'll get a recovery key next — the only way to open them on another \
-        Mac, or after this one is erased.
+        password. Next you'll get a recovery key, the only way to open them on another \
+        Mac or after this one is erased.
         """
         intro.addButton(withTitle: "Continue")
         intro.addButton(withTitle: "Cancel")
@@ -309,7 +309,7 @@ enum PasswordFlows {
                         run(alert, in: window) { _ in }
                         return
                     }
-                    alert.informativeText = parts.joined(separator: ", ") + ".\n\nThe CSV still holds every password in plain text. Move it to the Trash? (The Trash is not a secure erase — empty it, and remember other copies may exist.)"
+                    alert.informativeText = parts.joined(separator: ", ") + ".\n\nThe CSV file still holds every password in plain text. Move it to the Trash? Moving it is not a secure erase, so empty the Trash afterwards, and remember other copies may exist."
                     alert.addButton(withTitle: "Move to Trash")
                     alert.addButton(withTitle: "Keep File")
                     run(alert, in: window) { response in
@@ -375,17 +375,17 @@ final class RecoveryKeyAccessoryView: NSView {
     init(key: String) {
         self.key = key
         checkbox = NSButton(checkboxWithTitle: "I've saved this key somewhere safe", target: nil, action: nil)
-        super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 84))
+        super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 80))
 
         let field = NSTextField(labelWithString: key)
         field.isSelectable = true
-        field.font = .monospacedSystemFont(ofSize: 14, weight: .medium)
+        field.font = .monospacedSystemFont(ofSize: 15, weight: .medium)
         field.alignment = .center
-        field.frame = NSRect(x: 0, y: 52, width: 318, height: 24)
+        field.frame = NSRect(x: 0, y: 48, width: 312, height: 24)
         addSubview(field)
 
         let copy = NSButton(title: "Copy", target: self, action: #selector(copyKey))
-        copy.frame = NSRect(x: 322, y: 48, width: 78, height: 30)
+        copy.frame = NSRect(x: 320, y: 44, width: 80, height: 32)
         addSubview(copy)
 
         checkbox.target = self

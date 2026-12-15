@@ -13,7 +13,7 @@ final class PasswordSaveBubbleController: NSViewController {
     private let usernameField = NSTextField()
     private let secureField = NSSecureTextField()
     private let plainField = NSTextField()
-    private let revealButton = NSButton(image: NSImage(systemSymbolName: "eye", accessibilityDescription: "Reveal")!,
+    private let revealButton = NSButton(image: NSImage(systemSymbolName: "eye", accessibilityDescription: "Show password")!,
                                         target: nil, action: nil)
 
     init(decision: SavePolicy.Decision, credential: PendingCredential) {
@@ -41,12 +41,13 @@ final class PasswordSaveBubbleController: NSViewController {
         secureField.isEditable = false
         plainField.isEditable = false
         plainField.isHidden = true
+        for field in [secureField, plainField] { field.configureForPassword() }
         revealButton.bezelStyle = .texturedRounded
         revealButton.target = self
         revealButton.action = #selector(toggleReveal)
         let passwordRow = NSStackView(views: [secureField, plainField, revealButton])
         passwordRow.orientation = .horizontal
-        passwordRow.spacing = 6
+        passwordRow.spacing = 8
 
         let save = NSButton(title: isUpdate ? "Update" : "Save", target: self, action: #selector(saveTapped))
         save.keyEquivalent = "\r"
@@ -58,7 +59,9 @@ final class PasswordSaveBubbleController: NSViewController {
         let stack = NSStackView(views: [title, usernameField, passwordRow, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 10
+        stack.spacing = 8
+        stack.setCustomSpacing(12, after: title)
+        stack.setCustomSpacing(16, after: passwordRow)
         stack.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -71,7 +74,7 @@ final class PasswordSaveBubbleController: NSViewController {
             buttons.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         view = container
-        preferredContentSize = NSSize(width: 340, height: 150)
+        preferredContentSize = NSSize(width: 340, height: 152)
     }
 
     @objc private func toggleReveal() {
@@ -81,7 +84,7 @@ final class PasswordSaveBubbleController: NSViewController {
         if revealing { credential.password.withString { plainField.stringValue = $0 } } else { plainField.stringValue = "" }
         plainField.isHidden = !revealing
         secureField.isHidden = revealing
-        revealButton.image = NSImage(systemSymbolName: revealing ? "eye.slash" : "eye", accessibilityDescription: nil)
+        revealButton.image = NSImage(systemSymbolName: revealing ? "eye.slash" : "eye", accessibilityDescription: revealing ? "Hide password" : "Show password")
     }
 
     @objc private func saveTapped() { onSave?(usernameField.stringValue.trimmingCharacters(in: .whitespaces)) }
