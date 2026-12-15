@@ -1,0 +1,4 @@
+PAGE[main http://127.0.0.1:8765]: victim main: asked (conditional)
+PAGE[sub http://localhost:8765]: evil 3rd-party frame: posted cancel 1..5 from origin http://localhost:8765
+PAGE[main http://127.0.0.1:8765]: victim main: rejected NotAllowedError
+END conditional parked: none; open sheets: []

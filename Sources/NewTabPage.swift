@@ -74,37 +74,42 @@ enum NewTabPage {
     <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-    <meta name="theme-color" content="#0b0b10">
+    <meta name="theme-color" content="#141415">
     <title>Incognito</title>
     <style>
-        html, body { height: 100%; margin: 0; }
+        html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
         body {
-            background: linear-gradient(160deg, #0b0b10, #1b1b26 55%, #101018);
+            background: #141415; color: #ededed;
             display: flex; align-items: center; justify-content: center;
-            font-family: -apple-system, sans-serif; color: #e8e8ee;
+            font-family: -apple-system, sans-serif;
             -webkit-user-select: none; cursor: default;
         }
-        main { text-align: center; max-width: 30em; padding: 0 24px; }
-        .glasses { font-size: 64px; }
-        h1 { font-size: 26px; font-weight: 700; margin: 12px 0 6px; }
-        p { opacity: .7; font-size: 14px; line-height: 1.5; margin: 0 0 18px; }
-        ul { list-style: none; padding: 0; margin: 0; display: inline-block; text-align: left; }
-        li { font-size: 13px; opacity: .85; padding: 5px 0; }
-        li::before { content: "✓"; color: #7ee2a8; margin-right: 10px; }
+        main { width: 100%; max-width: 440px; padding: 0 24px; }
+        h1 { font-size: 28px; font-weight: 500; letter-spacing: -0.01em; margin: 0 0 8px; }
+        p { color: #a1a1a6; font-size: 15px; line-height: 1.5; margin: 0 0 24px; }
+        ul { list-style: none; padding: 0; margin: 0; border-top: 1px solid rgba(237,237,237,.08); }
+        li {
+            display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 4px 0;
+            box-sizing: border-box; font-size: 13px; line-height: 1.4;
+            border-bottom: 1px solid rgba(237,237,237,.08);
+        }
+        li::before {
+            content: ""; flex: none; width: 16px; height: 16px;
+            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2385858b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 16px no-repeat;
+        }
     </style>
     </head>
     <body>
     <main>
-        <div class="glasses">🕶</div>
-        <h1>Incognito Mode</h1>
+        <h1>Incognito</h1>
         <p>Pages you view here leave no trace in Rocket. Cookies and site data live
            in a private store that is permanently deleted the moment you leave
            incognito, and nothing here can touch your normal browsing.</p>
         <ul>
-            <li>Ads &amp; trackers blocked, always</li>
-            <li>Fingerprinting defenses on — screen, hardware &amp; storage hidden</li>
+            <li>Ads and trackers blocked, always</li>
+            <li>Fingerprinting defenses on: screen, hardware and storage hidden</li>
             <li>Global Privacy Control tells sites not to sell your data</li>
-            <li>Searches go to Brave Search</li>
+            <li>Searches go to DuckDuckGo</li>
             <li>No history, no suggestions, nothing saved</li>
         </ul>
     </main>
@@ -115,9 +120,11 @@ enum NewTabPage {
     private static func generateHTML() -> String {
         let background: String
         if let wallpaper = wallpaperURL {
-            background = "background: #111 url('\(wallpaper.lastPathComponent)') center / cover no-repeat fixed;"
+            // A neutral scrim under the clock keeps it legible on any image without a text glow.
+            background = "background: radial-gradient(ellipse at center, rgba(0,0,0,.36), rgba(0,0,0,.16) 72%) fixed, "
+                + "#141415 url('\(wallpaper.lastPathComponent)') center / cover no-repeat fixed;"
         } else {
-            background = "background: linear-gradient(160deg, #1c1240, #3b1d63 55%, #0d2a4a);"
+            background = "background: #141415;"
         }
         let suggestions = SuggestionEngine.shared.suggestions()
         var suggestionsHTML = ""
@@ -147,35 +154,43 @@ enum NewTabPage {
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-        <meta name="theme-color" content="#1c1240">
+        <meta name="theme-color" content="#141415">
         <title>New Tab</title>
         <style>
-            html, body { height: 100%; margin: 0; }
+            html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
             body {
                 \(background)
                 display: flex; align-items: center; justify-content: center;
                 font-family: -apple-system, sans-serif;
                 -webkit-user-select: none; cursor: default;
             }
-            .clock { text-align: center; color: #fff; text-shadow: 0 2px 28px rgba(0,0,0,.6); }
-            .time { font-size: 96px; font-weight: 700; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
-            .date { font-size: 20px; font-weight: 500; opacity: .85; margin-top: 2px; }
-            .chips { margin-top: 30px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+            .clock { text-align: center; color: #ededed; padding: 0 24px; }
+            .time, .date { animation: rise 400ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+            .time { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums;
+                    font-size: 96px; font-weight: 300; letter-spacing: -0.03em; line-height: 1; }
+            .period { font-family: -apple-system, sans-serif; font-size: 20px; font-weight: 400; letter-spacing: 0;
+                      color: rgba(237,237,237,.56); margin-left: 8px; }
+            .date { font-size: 20px; font-weight: 400; color: rgba(237,237,237,.72); margin-top: 12px; }
+            @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+            @media (prefers-reduced-motion: reduce) { .time, .date { animation: none; } }
+            .chips { margin-top: 32px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+            .chip { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; box-sizing: border-box;
+                    border-radius: 8px; border: 1px solid rgba(237,237,237,.08); background: rgba(35,35,37,.86);
+                    color: #ededed; text-decoration: none; font-size: 13px; font-weight: 500; cursor: pointer;
+                    transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+            .chip:hover { background: rgba(48,48,51,.94); }
             .retrain-row { margin-top: 16px; }
-            .retrain { padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.28);
-                       background: rgba(255,255,255,.10); color: rgba(255,255,255,.92);
-                       font-size: 12px; font-family: inherit; cursor: pointer;
-                       backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-                       text-shadow: none; transition: background .15s; }
-            .retrain:hover:not(:disabled) { background: rgba(255,255,255,.22); }
-            .retrain:disabled { opacity: .55; cursor: default; }
-            .chip { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.16);
-                    color: #fff; text-decoration: none; font-size: 14px; font-weight: 500;
-                    cursor: pointer; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-                    text-shadow: none; transition: background .15s; }
-            .chip:hover { background: rgba(255,255,255,.30); }
+            .retrain { padding: 4px 8px; border: 0; border-radius: 6px; background: none;
+                       color: rgba(237,237,237,.56); font-size: 12px; font-family: inherit; cursor: pointer;
+                       transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+            .retrain:hover:not(:disabled) { color: #ededed; }
+            .retrain:disabled { cursor: default; }
             /* Phones: the Mac-sized clock is wider than the screen. */
-            @media (max-width: 500px) { .time { font-size: 64px; } }
+            @media (max-width: 500px) {
+                .time { font-size: 64px; }
+                .period { font-size: 15px; }
+                .date { font-size: 15px; margin-top: 8px; }
+            }
         </style>
         </head>
         <body>
@@ -183,8 +198,17 @@ enum NewTabPage {
         <script>
             function tick() {
                 const now = new Date();
-                document.getElementById('time').textContent =
-                    now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+                const parts = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(now);
+                const digits = parts.filter(p => p.type !== 'dayPeriod').map(p => p.value).join('').trim();
+                const period = parts.find(p => p.type === 'dayPeriod');
+                const time = document.getElementById('time');
+                time.textContent = digits;
+                if (period) {
+                    const suffix = document.createElement('span');
+                    suffix.className = 'period';
+                    suffix.textContent = period.value;
+                    time.appendChild(suffix);
+                }
                 document.getElementById('date').textContent =
                     now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
             }

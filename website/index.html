@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rocket — a browser for macOS</title>
+  <meta name="description" content="Rocket is a macOS browser in one Swift module: no packages, a 3.4 MB app, and a password vault only Touch ID opens.">
+  <meta name="theme-color" content="#16121f">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400..800&family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&family=Martian+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "gsap": "https://cdn.jsdelivr.net/npm/gsap@3.13.0/index.js",
+      "gsap/ScrollTrigger": "https://cdn.jsdelivr.net/npm/gsap@3.13.0/ScrollTrigger.js",
+      "lenis": "https://cdn.jsdelivr.net/npm/lenis@1.1.20/dist/lenis.mjs"
+    }
+  }
+  </script>
+  <script>document.documentElement.classList.add('js');setTimeout(function(){if(!window.__rocketReady){document.documentElement.classList.remove('js');document.documentElement.classList.add('no-webgl');}},6000);</script>
+</head>
+<body>
+
+<div class="loader" aria-hidden="true">
+  <p class="loader__label">[ PRE-FLIGHT ]</p>
+  <p class="loader__count"><span>T–</span><span class="loader__num">10</span></p>
+  <p class="loader__steps"><span data-step="fonts">FONTS</span> · <span data-step="engine">ENGINE</span> · <span data-step="shaders">SHADERS</span></p>
+</div>
+
+<header class="bar">
+  <a class="bar__mark" href="#hero" aria-label="Rocket, back to top">ROCKET</a>
+  <p class="bar__index" aria-hidden="true"><span class="bar__now">01</span> / 09</p>
+  <a class="bar__cta" href="#launch">Build it ↓</a>
+</header>
+
+<div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="blinds" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<canvas id="stage" aria-hidden="true"></canvas>
+
+<main>
+
+  <!-- 01 HERO -->
+  <section id="hero" data-beat="hero" data-ground="dark" class="hero">
+    <p class="label hero__tag">[ A BROWSER FOR macOS 14+ ]</p>
+    <h1 class="hero__title behind">
+      <span class="ln">Nothing <br class="ph">on board</span>
+      <span class="ln">that doesn’t <br class="ph"><em>fly.</em></span>
+    </h1>
+    <svg class="hero__fallback" viewBox="0 0 120 260" aria-hidden="true">
+      <path d="M60 6c26 26 34 64 34 104v74H26v-74C26 70 34 32 60 6z" fill="#efeaf7"/>
+      <path d="M60 6c14 14 24 32 29 52H31C36 38 46 20 60 6z" fill="#a145e6"/>
+      <path d="M26 150 6 214l20-6zM94 150l20 64-20-6z" fill="#4729a6"/>
+      <circle cx="60" cy="104" r="14" fill="#2a2340" stroke="#8d86a6" stroke-width="4"/>
+      <path d="M40 184h40l-6 22c-4 30-10 46-14 54-4-8-10-24-14-54z" fill="#ff8a3d"/>
+    </svg>
+    <p class="hero__lede front">A Mac browser that measures what it does and keeps what it learns on your Mac.</p>
+    <p class="label hero__hint front">SCROLL TO LAUNCH</p>
+  </section>
+
+  <!-- 02 MODULE -->
+  <section id="module" data-beat="module" data-ground="dark" class="module">
+    <div class="term front" role="img" aria-label="Terminal: ./build.sh compiles 49 Swift files, 17,532 lines, into a 3.4 MB Rocket.app in 32.8 seconds.">
+      <div class="term__bar"><i></i><i></i><i></i><span>~/rocketbrowser — zsh</span></div>
+      <div class="term__body">
+        <p class="term__line"><span class="term__prompt">$</span> ./build.sh</p>
+        <p class="term__line term__dim">swiftc -O -swift-version 5 Sources/*.swift</p>
+        <p class="term__line"><span class="term__k">files</span> <span class="term__v">49</span></p>
+        <p class="term__line"><span class="term__k">lines</span> <span class="term__v">17,532</span></p>
+        <p class="term__line"><span class="term__k">packages</span> <span class="term__v">0</span></p>
+        <p class="term__line"><span class="term__k">bundle</span> <span class="term__v">3.4 MB</span></p>
+        <p class="term__line term__ok">Built build/Rocket.app</p>
+      </div>
+      <div class="term__clock"><span class="term__secs">0.0</span><small>s</small></div>
+    </div>
+    <div class="module__copy">
+      <p class="label">[ 02 — THE WHOLE APP ]</p>
+      <h2 class="h2" data-reveal="lines"><span class="ln">49 files.</span><span class="ln">One module.</span><span class="ln">No packages.</span></h2>
+      <p class="body">No Xcode project, no SwiftUI. <code>swiftc</code> reads one folder; a browser comes out.</p>
+      <p class="label module__note">M2 AIR · CLOCK SHOWN AT 10×</p>
+    </div>
+  </section>
+
+  <!-- 03 ADDRESS BAR (pinned) -->
+  <section id="address" data-beat="address" data-ground="light" class="address">
+    <div class="address__pin">
+      <div class="address__panel" aria-hidden="true"></div>
+      <div class="address__inner">
+        <p class="label">[ 03 — ADDRESS BAR ]</p>
+        <h2 class="h2 address__title" data-reveal="lines"><span class="ln">The address bar shortens.</span><span class="ln">It never <em>lies.</em></span></h2>
+        <div class="urlbar" aria-hidden="true">
+          <span class="urlbar__nav">‹ ›</span>
+          <div class="urlbar__field">
+            <svg class="urlbar__lock" viewBox="0 0 12 14"><rect x="1" y="6" width="10" height="7" rx="1.5"/><path d="M3.5 6V4.2a2.5 2.5 0 0 1 5 0V6" fill="none" stroke-width="1.4"/></svg>
+            <span class="urlbar__text" data-state="0">google.com <span class="urlbar__sep">—</span> rocket browser</span>
+            <span class="urlbar__text" data-state="1"><mark>accounts.</mark>google.com</span>
+            <span class="urlbar__text urlbar__text--full" data-state="2">https://<mark>accounts.</mark>google.com/v3/signin/identifier?flowName=GlifWebSignIn</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li data-step="0"><span class="label">01</span> A search reads as one line.</li>
+          <li data-step="1"><span class="label">02</span> Subdomains stay. Phishing hides there.</li>
+          <li data-step="2"><span class="label">03</span> Click it: the whole URL is back.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 HASH -->
+  <section id="hash" data-beat="hash" data-ground="dark" class="hash">
+    <p class="label hash__tag">[ 04 — DOWNLOADS ]</p>
+    <h2 class="display hash__title behind" data-reveal="lines">
+      <span class="ln">The hash leaves.</span>
+      <span class="ln">The file <em>stays.</em></span>
+    </h2>
+    <div class="hash__art front" aria-hidden="true">
+      <div class="file"><span class="file__icon"></span><span class="file__name">Installer.dmg</span><span class="label">STAYS ON YOUR MAC</span></div>
+      <p class="hash__hex"><span class="label">SHA-256 → VIRUSTOTAL</span><span class="hash__str"></span></p>
+    </div>
+    <p class="body hash__lede front">Risky downloads are checked by fingerprint. Uploading the file itself stays off until you turn it on.</p>
+  </section>
+
+  <!-- 05 VAULT -->
+  <section id="vault" data-beat="vault" data-ground="light" class="vault">
+    <div class="vault__copy">
+      <p class="label">[ 05 — PASSWORDS ]</p>
+      <h2 class="h2" data-reveal="lines"><span class="ln">Touch ID opens the vault.</span><span class="ln">Nothing else <em>does.</em></span></h2>
+      <p class="body">The key lives in the Secure Enclave and needs you there.</p>
+    </div>
+    <table class="sheet">
+      <caption class="label">passwords.vault — spec</caption>
+      <tbody>
+        <tr><th>Vault key</th><td>Secure Enclave · .userPresence</td></tr>
+        <tr><th>Cipher</th><td>AES-GCM</td></tr>
+        <tr><th>Recovery wrap</th><td>PBKDF2 · <span class="num">1,000,000</span> rounds</td></tr>
+        <tr><th>Recovery key</th><td>Crockford base32 · shown once</td></tr>
+        <tr><th>Autofill</th><td>isolated content world</td></tr>
+        <tr><th>Passkeys</th><td>ES256 · Rocket’s own authenticator</td></tr>
+        <tr><th>Plain http</th><td>refused · loopback excepted</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- 06 VOICE -->
+  <section id="voice" data-beat="voice" data-ground="dark" class="voice">
+    <p class="label voice__tag">[ 06 — READ ALOUD ]</p>
+    <p class="voice__num" aria-label="169 milliseconds"><span class="voice__digits">169</span><span class="voice__unit">ms</span></p>
+    <svg class="wave" viewBox="0 0 640 80" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <p class="body voice__lede">Select text, right-click, listen. Kokoro speaks from the Neural Engine, on your Mac.</p>
+    <p class="label voice__src">FIRST AUDIO · WARM HELPER · M2 AIR</p>
+  </section>
+
+  <!-- 07 DARK MODE -->
+  <section id="dark" data-beat="dark" data-ground="dark" class="dark">
+    <div class="dark__copy">
+      <p class="label">[ 07 — DARK MODE FOR ANY SITE ]</p>
+      <h2 class="h2" data-reveal="lines"><span class="ln">Dark mode that rewrites,</span><span class="ln">never <em>inverts.</em></span></h2>
+      <p class="body">Rocket recolours each stylesheet and keeps its hues. Photos and video are left alone.</p>
+    </div>
+    <div class="specimen">
+      <div class="specimen__page specimen__page--light" aria-hidden="true">
+        <div class="page">
+          <p class="page__mast">The Daily Orbit</p>
+          <p class="page__kicker">Science · 4 min read</p>
+          <p class="page__head">Reader finishes article at 2 a.m., eyes intact</p>
+          <div class="page__photo"></div>
+          <p class="page__text">Its sunset photo kept every colour.</p>
+        </div>
+      </div>
+      <div class="specimen__page specimen__page--dark" aria-hidden="true">
+        <div class="page">
+          <p class="page__mast">The Daily Orbit</p>
+          <p class="page__kicker">Science · 4 min read</p>
+          <p class="page__head">Reader finishes article at 2 a.m., eyes intact</p>
+          <div class="page__photo"></div>
+          <p class="page__text">Its sunset photo kept every colour.</p>
+        </div>
+      </div>
+      <div class="specimen__handle" aria-hidden="true"><span>‹ ›</span></div>
+      <input class="specimen__range" type="range" min="0" max="100" value="50" aria-label="Compare the original page with Rocket's dark rewrite">
+      <p class="label specimen__hint">[ DRAG ] SITE · ROCKET’S REWRITE</p>
+    </div>
+  </section>
+
+  <!-- 08 MANIFEST -->
+  <section id="manifest" data-beat="manifest" data-ground="light" class="manifest">
+    <p class="label">[ 08 — ALSO ON BOARD ]</p>
+    <h2 class="h2 manifest__title" data-reveal="lines"><span class="ln">Also on <em>board.</em></span></h2>
+    <ul class="rows">
+      <li class="row">
+        <span class="row__n label">A</span><span class="row__word">Incognito</span>
+        <span class="row__cap">Its storage dies with the window.</span>
+        <span class="row__art"><code>WebsiteDataStore/9f2c…e41</code><b>deleted</b></span>
+      </li>
+      <li class="row">
+        <span class="row__n label">B</span><span class="row__word">Passkeys</span>
+        <span class="row__cap">Rocket is its own authenticator.</span>
+        <span class="row__art"><code>alg ES256 · attestation none</code><b>signed</b></span>
+      </li>
+      <li class="row">
+        <span class="row__n label">C</span><span class="row__word">Agents</span>
+        <span class="row__cap">Hand a tab to Claude, over MCP.</span>
+        <span class="row__art"><code>POST 127.0.0.1:9317/mcp</code><b>200</b></span>
+      </li>
+      <li class="row">
+        <span class="row__n label">D</span><span class="row__word">Watches</span>
+        <span class="row__cap">Pin a price. The Dock tells you.</span>
+        <span class="row__art"><code><s>$59.00</s> → $40.00</code><b>1</b></span>
+      </li>
+      <li class="row">
+        <span class="row__n label">E</span><span class="row__word">Tab Activity</span>
+        <span class="row__cap">Per-tab cost, from the kernel.</span>
+        <span class="row__art"><code>youtube.com · 412 MB · 38% CPU</code><b>worst</b></span>
+      </li>
+    </ul>
+  </section>
+
+  <!-- 09 LAUNCH -->
+  <section id="launch" data-beat="launch" data-ground="dark" class="launch">
+    <div class="launch__copy">
+      <p class="label">[ 09 — LAUNCH ]</p>
+      <h2 class="display launch__title" data-reveal="lines"><span class="ln">Clone.</span><span class="ln">Build.</span><span class="ln"><em>Fly.</em></span></h2>
+      <div class="cmd">
+        <pre><code>git clone https://github.com/r0k3tkutt3r/rocketbrowser
+cd rocketbrowser && ./build.sh --install</code></pre>
+        <button class="cmd__copy" type="button">Copy</button>
+      </div>
+      <p class="label launch__specs">macOS 14+ · APPLE SILICON · 33 S BUILD · 3.4 MB</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <p class="label">ROCKET 1.0</p>
+  <p class="label">ONE SWIFT MODULE · NO STORYBOARDS · NO PACKAGES</p>
+  <p class="label">© 2026</p>
+</footer>
+
+<div class="grain" aria-hidden="true"></div>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+SHEET: Sign In to 127.0.0.1 with a Passkey?
+PAGE[main http://127.0.0.1:8765]: victim main: asked (modal)
+PAGE[sub http://localhost:8765]: evil 3rd-party frame: posted cancel 1..5 from origin http://localhost:8765
+USER clicks Continue on 1 open sheet(s)
+PAGE[main http://127.0.0.1:8765]: victim main: after 4s, victim promise settled=false
+END conditional parked: none; open sheets: ["Sign In to 127.0.0.1 with a Passkey?"]

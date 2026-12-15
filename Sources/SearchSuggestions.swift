@@ -15,6 +15,9 @@ final class SuggestionsDropdown {
     private(set) var selectedIndex: Int?
     private weak var anchor: NSView?
 
+    private static let rowHeight: CGFloat = 28
+    private static let inset: CGFloat = 4
+
     var isVisible: Bool { panel.isVisible }
 
     init() {
@@ -29,13 +32,14 @@ final class SuggestionsDropdown {
         background.blendingMode = .behindWindow
         background.state = .active
         background.wantsLayer = true
-        background.layer?.cornerRadius = 8
+        background.layer?.cornerRadius = 10
         background.layer?.masksToBounds = true
 
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 0
-        stack.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+        stack.edgeInsets = NSEdgeInsets(top: Self.inset, left: Self.inset,
+                                        bottom: Self.inset, right: Self.inset)
         stack.translatesAutoresizingMaskIntoConstraints = false
         background.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -64,8 +68,8 @@ final class SuggestionsDropdown {
             }
             row.translatesAutoresizingMaskIntoConstraints = false
             stack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-            row.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * Self.inset).isActive = true
+            row.heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
             rows.append(row)
         }
         while rows.count > suggestions.count {
@@ -78,8 +82,8 @@ final class SuggestionsDropdown {
 
         let fieldFrame = field.convert(field.bounds, to: nil)
         let origin = window.convertPoint(toScreen: NSPoint(x: fieldFrame.minX, y: fieldFrame.minY))
-        let height = CGFloat(suggestions.count) * 30 + 8
-        panel.setFrame(NSRect(x: origin.x, y: origin.y - height - 3,
+        let height = CGFloat(suggestions.count) * Self.rowHeight + 2 * Self.inset
+        panel.setFrame(NSRect(x: origin.x, y: origin.y - height - 4,
                               width: fieldFrame.width, height: height), display: true)
         if panel.parent == nil { window.addChildWindow(panel, ordered: .above) }
         panel.orderFront(nil)
@@ -132,14 +136,17 @@ final class SuggestionRow: NSView {
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let onClick: (Int) -> Void
     private var index = 0
+    private var symbolName: String?
+    private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
 
     var isHighlighted = false {
         didSet {
             layer?.backgroundColor = isHighlighted
                 ? NSColor.selectedContentBackgroundColor.cgColor : NSColor.clear.cgColor
-            titleLabel.textColor = isHighlighted ? .white : .labelColor
-            subtitleLabel.textColor = isHighlighted ? .white.withAlphaComponent(0.8) : .secondaryLabelColor
-            iconView.contentTintColor = isHighlighted ? .white : .secondaryLabelColor
+            let onAccent = NSColor.alternateSelectedControlTextColor
+            titleLabel.textColor = isHighlighted ? onAccent : .labelColor
+            subtitleLabel.textColor = isHighlighted ? onAccent.withAlphaComponent(0.8) : .secondaryLabelColor
+            iconView.contentTintColor = isHighlighted ? onAccent : .secondaryLabelColor
         }
     }
 
@@ -147,9 +154,11 @@ final class SuggestionRow: NSView {
         self.onClick = onClick
         super.init(frame: .zero)
         wantsLayer = true
+        // The panel's radius (10) minus its inset (4).
+        layer?.cornerRadius = 6
 
         iconView.contentTintColor = .secondaryLabelColor
-        titleLabel.font = .systemFont(ofSize: 12.5)
+        titleLabel.font = .systemFont(ofSize: 13)
         titleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.font = .systemFont(ofSize: 11)
         subtitleLabel.textColor = .secondaryLabelColor
@@ -161,13 +170,13 @@ final class SuggestionRow: NSView {
         }
         titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 14),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
             titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 8),
-            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
             subtitleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
 
@@ -182,7 +191,11 @@ final class SuggestionRow: NSView {
     /// Swaps in new content without rebuilding the view or its constraints.
     func update(with suggestion: AddressSuggestion, index: Int) {
         self.index = index
-        iconView.image = NSImage(systemSymbolName: suggestion.symbolName, accessibilityDescription: nil)
+        if symbolName != suggestion.symbolName {
+            symbolName = suggestion.symbolName
+            iconView.image = NSImage(systemSymbolName: suggestion.symbolName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(Self.symbolConfiguration)
+        }
         if titleLabel.stringValue != suggestion.title { titleLabel.stringValue = suggestion.title }
         let subtitle = suggestion.subtitle ?? ""
         if subtitleLabel.stringValue != subtitle { subtitleLabel.stringValue = subtitle }

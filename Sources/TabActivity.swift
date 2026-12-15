@@ -79,10 +79,18 @@ enum TabActivity {
 
     static func reading(for pid: pid_t) -> Reading? { readings[pid] }
 
-    static func describe(_ reading: Reading?) -> String {
-        guard let reading else { return "not measured yet" }
+    /// The two readouts a menu row shows, CPU then memory. An unmeasured tab gets a
+    /// dash in each column rather than a sentence, so the columns stay aligned.
+    static func figures(_ reading: Reading?) -> (cpu: String, memory: String) {
+        guard let reading else { return ("–", "–") }
         let memory = ByteCountFormatter.string(fromByteCount: Int64(reading.memoryBytes),
                                                countStyle: .memory)
-        return String(format: "%.1f%% CPU · %@", reading.cpuPercent, memory)
+        return (String(format: "%.1f%% CPU", reading.cpuPercent), memory)
+    }
+
+    static func describe(_ reading: Reading?) -> String {
+        guard reading != nil else { return "not measured yet" }
+        let (cpu, memory) = figures(reading)
+        return "\(cpu), \(memory)"
     }
 }

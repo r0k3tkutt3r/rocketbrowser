@@ -363,7 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     /// The decrypted vault key never survives the Mac going to sleep, the screen
-    /// locking, or the session switching away — whatever "Lock After" says.
+    /// locking, or the session switching away — whatever "Require Authentication" says.
     private func observePasswordLockTriggers() {
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification,
@@ -372,6 +372,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             workspace.addObserver(forName: name, object: nil, queue: .main) { _ in
                 PasswordStore.shared.lockNow()
             }
+        }
+        // Once per launch: every save re-detects it, and one warning is enough to act on.
+        var warnedRecoveryDamaged = false
+        NotificationCenter.default.addObserver(forName: .passwordRecoveryDamaged, object: nil, queue: .main) { _ in
+            guard !warnedRecoveryDamaged else { return }
+            warnedRecoveryDamaged = true
+            PasswordFlows.warnRecoveryDamaged(in: NSApp.keyWindow)
         }
         // Not posted on the workspace centre: screen lock is a distributed notification.
         DistributedNotificationCenter.default().addObserver(
@@ -704,7 +711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc func resetSuggestions(_ sender: Any?) {
         let alert = NSAlert()
-        alert.messageText = "Reset Suggestions Data?"
+        alert.messageText = "Reset Suggestions?"
         alert.informativeText = "This deletes the locally stored visit history and the trained model. Bookmarks and website logins are not affected."
         alert.addButton(withTitle: "Reset")
         alert.addButton(withTitle: "Cancel")
@@ -758,7 +765,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         readAloudMenu.removeAllItems()
         let sizes = ByteCountFormatter()
         if let progress = ReadAloudEngine.progress {
-            readAloudMenu.addItem(withTitle: "Downloading… \(Int(progress * 100))%", action: nil, keyEquivalent: "").isEnabled = false
+            let status = readAloudMenu.addItem(withTitle: "Downloading", action: nil, keyEquivalent: "")
+            let percent = "\(Int(progress * 100))%"
+            MenuReadout.apply(to: status, label: "Downloading", readouts: [percent],
+                              columns: MenuReadout.columns(for: [["Downloading", "100%"]]),
+                              spoken: "Downloading, \(percent)")
+            status.isEnabled = false
             readAloudMenu.addItem(withTitle: "Cancel Download", action: #selector(cancelReadAloudDownload(_:)), keyEquivalent: "")
         } else if ReadAloud.isAvailable {
             for voice in ReadAloud.Voice.allCases {
@@ -839,16 +851,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let groups = Comparison.groups(in: PageWatchStore.shared.watches)
         guard !groups.isEmpty else { return }
         compareMenu.addItem(.separator())
-        for group in groups {
-            let summary = group.lowest.map { "  —  cheapest \($0.value.prefix(24))" } ?? ""
-            let parent = compareMenu.addItem(withTitle: "\(group.name.prefix(32))\(summary)",
+        let summaries = groups.map { [String($0.name.prefix(32)), $0.lowest.map { String($0.value.prefix(24)) } ?? "–"] }
+        let groupColumns = MenuReadout.columns(for: summaries)
+        for (group, cells) in zip(groups, summaries) {
+            let parent = compareMenu.addItem(withTitle: cells[0],
                                              action: #selector(openComparisonPage(_:)), keyEquivalent: "")
+            MenuReadout.apply(to: parent, label: cells[0], readouts: [cells[1]], columns: groupColumns,
+                              spoken: "\(cells[0]), cheapest \(cells[1])")
             parent.target = self
 
             let submenu = NSMenu(title: group.name)
-            for item in group.items {
-                let title = "\(item.value.prefix(24))  —  \(item.host.prefix(32))"
-                let row = submenu.addItem(withTitle: title, action: #selector(openWatch(_:)), keyEquivalent: "")
+            let rows = group.items.map { [String($0.host.prefix(32)), String($0.value.prefix(24))] }
+            let columns = MenuReadout.columns(for: rows)
+            for (item, cells) in zip(group.items, rows) {
+                let row = submenu.addItem(withTitle: cells[0], action: #selector(openWatch(_:)), keyEquivalent: "")
+                MenuReadout.apply(to: row, label: cells[0], readouts: [cells[1]], columns: columns,
+                                  spoken: "\(cells[0]), \(cells[1])")
                 row.representedObject = item.id
                 row.target = self
                 row.state = group.lowest?.id == item.id ? .on : .off
@@ -912,17 +930,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
               let id = notification.userInfo?["watch"] as? UUID,
               let leader = PageWatchStore.shared.watch(id: id),
               let anchor = frontNormalBrowserController?.window?.contentView else { return }
-        let row = NSButton(title: "", target: self, action: #selector(openComparisonFromNotification(_:)))
-        row.isBordered = false
-        row.alignment = .left
-        row.attributedTitle = NSAttributedString(
-            string: "▼ \(leader.value.prefix(24))  —  \(leader.title.prefix(36))",
-            attributes: [.foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: 12)])
-        let hint = NSTextField(labelWithString: "Open \(name)")
+        let row = notificationRow(marker: "▼", value: leader.value, name: leader.title,
+                                  action: #selector(openComparisonFromNotification(_:)))
+        let hint = NSTextField(labelWithString: "Opens the comparison")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
 
-        let popover = self.popover(heading: "New lowest price in \(name)", rows: [row, hint])
+        let popover = self.popover(heading: "New lowest price in \(name)", groups: [[row, hint]])
         popover.show(relativeTo: NSRect(x: anchor.bounds.maxX - 80, y: anchor.bounds.maxY - 1,
                                         width: 32, height: 1),
                      of: anchor, preferredEdge: .maxY)
@@ -949,15 +963,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         watchesMenu.addItem(.separator())
         let relative = RelativeDateTimeFormatter()
-        for watch in watches {
+        let table = watches.map { watch -> [String] in
             let arrow = watch.previousValue.flatMap {
                 WatchValue.marker(for: WatchValue.compare(old: $0, new: watch.value))
             }
             let name = watch.title.isEmpty ? watch.host : watch.title
-            let parent = watchesMenu.addItem(
-                withTitle: (watch.unread ? "● " : "") + (arrow.map { "\($0) " } ?? "")
-                    + "\(watch.value.prefix(32))  —  \(name.prefix(40))",
-                action: nil, keyEquivalent: "")
+            return [String(name.prefix(40)), (arrow.map { "\($0) " } ?? "") + watch.value.prefix(32)]
+        }
+        let columns = MenuReadout.columns(for: table)
+        for (watch, cells) in zip(watches, table) {
+            let name = watch.title.isEmpty ? watch.host : watch.title
+            let parent = watchesMenu.addItem(withTitle: cells[0], action: nil, keyEquivalent: "")
+            MenuReadout.apply(to: parent, label: cells[0], readouts: [cells[1]], columns: columns,
+                              spoken: (watch.unread ? "Changed: " : "") + "\(cells[0]), \(cells[1])")
+            // The unread mark sits in the state column, where the Window menu puts its
+            // unsaved-document dot, so it never pushes the names out of line.
+            parent.onStateImage = Self.unreadDot
+            parent.state = watch.unread ? .on : .off
 
             let submenu = NSMenu(title: name)
             let detail: String
@@ -988,6 +1010,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                             action: #selector(checkAllWatches(_:)), keyEquivalent: "").target = self
         PageWatchStore.shared.markAllRead()
     }
+
+    private static let unreadDot = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Changed")?
+        .withSymbolConfiguration(.init(pointSize: 6, weight: .regular))
 
     @objc func openWatch(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID else { return }
@@ -1029,42 +1054,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// the value used to be under each. Separate from the launch check above so it can be
     /// built and inspected without an app around it.
     func watchNotificationPopover(for changed: [PageWatch]) -> NSPopover {
-        var rows: [NSView] = []
+        var groups: [[NSView]] = []
         for watch in changed.prefix(5) {
             let arrow = watch.previousValue.flatMap {
                 WatchValue.marker(for: WatchValue.compare(old: $0, new: watch.value))
             } ?? "•"
             let name = watch.title.isEmpty ? watch.host : watch.title
-            let row = NSButton(title: "", target: self, action: #selector(openWatchFromNotification(_:)))
-            row.isBordered = false
-            row.alignment = .left
-            row.attributedTitle = NSAttributedString(
-                string: "\(arrow) \(watch.value.prefix(24))  —  \(name.prefix(36))",
-                attributes: [.foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: 12)])
+            let row = notificationRow(marker: arrow, value: watch.value, name: name,
+                                      action: #selector(openWatchFromNotification(_:)))
             row.cell?.representedObject = watch.id
-            rows.append(row)
+            var group: [NSView] = [row]
             if let previous = watch.previousValue {
-                let was = NSTextField(labelWithString: "Was \(previous.prefix(24))")
-                was.font = .systemFont(ofSize: 11)
-                was.textColor = .secondaryLabelColor
-                rows.append(was)
+                let was = NSTextField(labelWithString: "")
+                let text = NSMutableAttributedString(string: "Was ", attributes: [
+                    .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
+                text.append(NSAttributedString(string: String(previous.prefix(24)), attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+                    .foregroundColor: NSColor.secondaryLabelColor]))
+                was.attributedStringValue = text
+                group.append(was)
             }
+            groups.append(group)
         }
 
         return popover(heading: changed.count == 1
-            ? "A watched value changed" : "\(changed.count) watched values changed", rows: rows)
+            ? "A watched value changed" : "\(changed.count) watched values changed", groups: groups)
     }
 
-    /// The shell every one of these notifications shares: a bold heading, a column of
-    /// rows, and a transient popover sized to fit them.
-    private func popover(heading: String, rows: [NSView]) -> NSPopover {
+    /// One clickable line: the change marker and value as a tabular readout, then
+    /// what it belongs to.
+    private func notificationRow(marker: String, value: String, name: String, action: Selector) -> NSButton {
+        let row = NSButton(title: "", target: self, action: action)
+        row.isBordered = false
+        row.alignment = .left
+        let title = NSMutableAttributedString(string: "\(marker) \(value.prefix(24))", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: NSColor.linkColor])
+        title.append(NSAttributedString(string: "  \(name.prefix(36))", attributes: [
+            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.linkColor]))
+        row.attributedTitle = title
+        row.setAccessibilityLabel("\(value.prefix(24)), \(name.prefix(36))")
+        return row
+    }
+
+    /// The shell every one of these notifications shares: a heading, then groups of
+    /// rows (a value and the line under it), spaced so each group reads as one unit.
+    private func popover(heading: String, groups: [[NSView]]) -> NSPopover {
         let title = NSTextField(labelWithString: heading)
         title.font = .systemFont(ofSize: 13, weight: .semibold)
 
-        let stack = NSStackView(views: [title] + rows)
+        let stack = NSStackView(views: [title] + groups.flatMap { $0 })
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
+        stack.spacing = 2
+        stack.setCustomSpacing(12, after: title)
+        for group in groups.dropLast() {
+            if let last = group.last { stack.setCustomSpacing(12, after: last) }
+        }
         stack.translatesAutoresizingMaskIntoConstraints = false
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 0))
         container.addSubview(stack)
@@ -1127,24 +1173,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 > ($1.reading?.cpuPercent ?? -1, $1.reading?.memoryBytes ?? 0)
         }
 
-        for row in rows {
+        let table = rows.map { row in
             // An incognito tab's page title has no business in a menu that lists it.
             let name = row.controller.isPrivate
                 ? "Incognito"
                 : (row.controller.webView.title ?? row.controller.webView.url?.host ?? "New Tab")
-            let item = activityMenu.addItem(
-                withTitle: "\(TabActivity.describe(row.reading))\(row.shared ? " (shared)" : "")"
-                    + "  —  \(name.prefix(48))",
-                action: #selector(focusTab(_:)), keyEquivalent: "")
+            let figures = TabActivity.figures(row.reading)
+            return [String(name.prefix(48)) + (row.shared ? " (shared)" : ""), figures.cpu, figures.memory]
+        }
+        let columns = MenuReadout.columns(for: table)
+        for (row, cells) in zip(rows, table) {
+            let item = activityMenu.addItem(withTitle: cells[0], action: #selector(focusTab(_:)), keyEquivalent: "")
+            MenuReadout.apply(to: item, label: cells[0], readouts: Array(cells.dropFirst()), columns: columns,
+                              spoken: "\(cells[0]), \(TabActivity.describe(row.reading))")
             item.representedObject = row.controller
             item.target = self
         }
         if rows.contains(where: \.shared) {
             activityMenu.addItem(.separator())
-            let note = activityMenu.addItem(
-                withTitle: "Tabs on one site share a web process, and its figures.",
-                action: nil, keyEquivalent: "")
-            note.isEnabled = false
+            activityMenu.addItem(withTitle: "Tabs on the same site share one process and its figures",
+                                 action: nil, keyEquivalent: "").isEnabled = false
         }
     }
 
@@ -1173,15 +1221,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // the restore it actually needs.
         _ = PasswordStore.shared.isSetUp
         passwordsMenu.removeAllItems()
-        let show = passwordsMenu.addItem(withTitle: "Show Passwords…",
+        let show = passwordsMenu.addItem(withTitle: "Show Passwords",
                                          action: #selector(showPasswordsWindow(_:)), keyEquivalent: "p")
         show.keyEquivalentModifierMask = [.command, .option]
-        passwordsMenu.addItem(withTitle: "Import from Chrome…",
-                              action: #selector(importChromePasswords(_:)), keyEquivalent: "")
-        passwordsMenu.addItem(withTitle: "Import from CSV (Apple Passwords, Chrome, Firefox)…",
-                              action: #selector(importPasswords(_:)), keyEquivalent: "")
-        passwordsMenu.addItem(withTitle: "Export to CSV…",
-                              action: #selector(exportPasswords(_:)), keyEquivalent: "")
         passwordsMenu.addItem(withTitle: "Lock Now",
                               action: #selector(lockPasswords(_:)), keyEquivalent: "")
         passwordsMenu.addItem(.separator())
@@ -1191,15 +1233,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                               action: #selector(togglePasswordSaving(_:)), keyEquivalent: "")
         passwordsMenu.addItem(withTitle: "Sign In After Filling",
                               action: #selector(togglePasswordSubmit(_:)), keyEquivalent: "")
-        let lockMenu = NSMenu(title: "Lock After")
+        // Named like macOS's own screen-lock setting, so its choices ("Immediately",
+        // "After 5 Minutes") read as a sentence under it.
+        let lockMenu = NSMenu(title: "Require Authentication")
         for choice in PasswordFlows.lockAfterChoices {
             let item = lockMenu.addItem(withTitle: choice.title,
                                         action: #selector(setPasswordsLockAfter(_:)), keyEquivalent: "")
             item.tag = choice.seconds
             item.target = self
         }
-        let lockParent = passwordsMenu.addItem(withTitle: "Lock After", action: nil, keyEquivalent: "")
+        let lockParent = passwordsMenu.addItem(withTitle: "Require Authentication", action: nil, keyEquivalent: "")
         passwordsMenu.setSubmenu(lockMenu, for: lockParent)
+        passwordsMenu.addItem(.separator())
+        passwordsMenu.addItem(withTitle: "Import from Chrome…",
+                              action: #selector(importChromePasswords(_:)), keyEquivalent: "")
+        passwordsMenu.addItem(withTitle: "Import from CSV File…",
+                              action: #selector(importPasswords(_:)), keyEquivalent: "")
+            .toolTip = "A CSV exported from Apple Passwords, Chrome or Firefox"
+        passwordsMenu.addItem(withTitle: "Export to CSV File…",
+                              action: #selector(exportPasswords(_:)), keyEquivalent: "")
         passwordsMenu.addItem(.separator())
         if PasswordStore.shared.needsRestore {
             passwordsMenu.addItem(withTitle: "Restore from Recovery Key…",
@@ -1212,22 +1264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     private func rebuildSecurityMenu() {
         securityMenu.removeAllItems()
-        let keyItem = securityMenu.addItem(withTitle: VirusTotal.hasAPIKey
-                                            ? "Change VirusTotal API Key…" : "Set VirusTotal API Key…",
-                                           action: #selector(setVirusTotalKey(_:)), keyEquivalent: "")
-        keyItem.target = self
-        let importItem = securityMenu.addItem(withTitle: "Use API Key File…",
-                                              action: #selector(importVirusTotalKeyFile(_:)), keyEquivalent: "")
-        importItem.target = self
-        if let path = VirusTotal.keyFilePath, !path.isEmpty {
-            let note = securityMenu.addItem(
-                withTitle: "    reading \((path as NSString).lastPathComponent)",
-                action: nil, keyEquivalent: "")
-            note.isEnabled = false
-        }
-        securityMenu.addItem(.separator())
-
-        for (title, tag) in [("Don't Scan Downloads", 0),
+        for (title, tag) in [("Don’t Scan Downloads", 0),
                              ("Scan Risky or Large Files", 1),
                              ("Scan Every Download", 2)] {
             let item = securityMenu.addItem(withTitle: title,
@@ -1236,12 +1273,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item.target = self
         }
         securityMenu.addItem(.separator())
+        let keyItem = securityMenu.addItem(withTitle: VirusTotal.hasAPIKey
+                                            ? "Change VirusTotal API Key…" : "Set VirusTotal API Key…",
+                                           action: #selector(setVirusTotalKey(_:)), keyEquivalent: "")
+        keyItem.target = self
+        let importItem = securityMenu.addItem(withTitle: "Use API Key File…",
+                                              action: #selector(importVirusTotalKeyFile(_:)), keyEquivalent: "")
+        importItem.target = self
+        if let path = VirusTotal.keyFilePath, !path.isEmpty {
+            let note = securityMenu.addItem(withTitle: "Reading \((path as NSString).lastPathComponent)",
+                                            action: nil, keyEquivalent: "")
+            note.indentationLevel = 1
+            note.isEnabled = false
+        }
+        securityMenu.addItem(.separator())
         let uploadItem = securityMenu.addItem(withTitle: "Upload Unknown Files for Analysis",
                                               action: #selector(toggleVirusTotalUploads(_:)), keyEquivalent: "")
         uploadItem.target = self
-        let note = securityMenu.addItem(
-            withTitle: "Without uploads, only a file's hash is sent.", action: nil, keyEquivalent: "")
-        note.isEnabled = false
+        Self.addDetail("Otherwise only a file’s hash is sent", to: uploadItem, in: securityMenu)
+    }
+
+    /// A second line under a menu item: a real subtitle where macOS has them (14.4),
+    /// an indented disabled row before that.
+    private static func addDetail(_ text: String, to item: NSMenuItem, in menu: NSMenu) {
+        if #available(macOS 14.4, *) {
+            item.subtitle = text
+        } else {
+            let detail = menu.addItem(withTitle: text, action: nil, keyEquivalent: "")
+            detail.indentationLevel = 1
+            detail.isEnabled = false
+        }
     }
 
     private func rebuildSuggestionsMenu() {
@@ -1257,7 +1318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let excludedMenu = NSMenu(title: "Excluded Websites")
         let excluded = SuggestionEngine.shared.excludedHosts
         if excluded.isEmpty {
-            excludedMenu.addItem(withTitle: "None", action: nil, keyEquivalent: "")
+            excludedMenu.addItem(withTitle: "No Excluded Websites", action: nil, keyEquivalent: "")
         } else {
             for host in excluded {
                 let item = excludedMenu.addItem(withTitle: "Include \(host) Again",
@@ -1270,7 +1331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let currentMenu = NSMenu(title: "Stop Suggesting")
         let shown = SuggestionEngine.shared.suggestions()
         if shown.isEmpty {
-            currentMenu.addItem(withTitle: "No suggestions right now",
+            currentMenu.addItem(withTitle: "No Suggestions Right Now",
                                 action: nil, keyEquivalent: "").isEnabled = false
         } else {
             for suggestion in shown {
@@ -1290,25 +1351,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         suggestionsMenu.setSubmenu(excludedMenu, for: excludedParent)
 
         // Hosts the browser worked out are sign-in hops or redirectors on its own.
-        let autoMenu = NSMenu(title: "Detected Redirects")
+        let autoMenu = NSMenu(title: "Excluded Automatically")
         let detected = SuggestionEngine.shared.autoExclusionReasons
         if detected.isEmpty {
-            autoMenu.addItem(withTitle: "None detected yet", action: nil, keyEquivalent: "").isEnabled = false
+            autoMenu.addItem(withTitle: "No Redirects Detected Yet", action: nil, keyEquivalent: "").isEnabled = false
         } else {
             for entry in detected {
                 let item = autoMenu.addItem(withTitle: entry.host, action: nil, keyEquivalent: "")
                 item.toolTip = entry.reason
                 item.isEnabled = false
-                let detail = autoMenu.addItem(withTitle: "    \(entry.reason)", action: nil, keyEquivalent: "")
-                detail.isEnabled = false
+                Self.addDetail(entry.reason, to: item, in: autoMenu)
             }
         }
-        let autoParent = suggestionsMenu.addItem(withTitle: "Auto-Excluded Redirects",
+        let autoParent = suggestionsMenu.addItem(withTitle: "Excluded Automatically",
                                                  action: nil, keyEquivalent: "")
         suggestionsMenu.setSubmenu(autoMenu, for: autoParent)
 
         suggestionsMenu.addItem(.separator())
-        suggestionsMenu.addItem(withTitle: "Reset Suggestions Data…",
+        suggestionsMenu.addItem(withTitle: "Reset Suggestions…",
                                 action: #selector(resetSuggestions(_:)), keyEquivalent: "")
     }
 
@@ -1351,20 +1411,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         bookmarksMenu.addItem(.separator())
         let deleteMenu = NSMenu(title: "Delete Bookmark")
-        addDeleteItems(items, to: deleteMenu, prefix: "")
+        addDeleteItems(items, to: deleteMenu, depth: 0)
         let deleteItem = bookmarksMenu.addItem(withTitle: "Delete Bookmark", action: nil, keyEquivalent: "")
         bookmarksMenu.setSubmenu(deleteMenu, for: deleteItem)
     }
 
-    private func addDeleteItems(_ list: [Bookmark], to menu: NSMenu, prefix: String) {
+    private func addDeleteItems(_ list: [Bookmark], to menu: NSMenu, depth: Int) {
         for item in list {
-            let title = prefix + item.title + (item.isFolder ? " (folder)" : "")
-            let menuItem = menu.addItem(withTitle: title,
+            let menuItem = menu.addItem(withTitle: item.title,
                                         action: #selector(deleteBookmark(_:)),
                                         keyEquivalent: "")
             menuItem.representedObject = item
+            menuItem.indentationLevel = min(depth, 15)
             if let children = item.children {
-                addDeleteItems(children, to: menu, prefix: prefix + item.title + " / ")
+                menuItem.image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Folder")
+                addDeleteItems(children, to: menu, depth: depth + 1)
             }
         }
     }
@@ -1469,7 +1530,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         viewMenu.addItem(withTitle: "Dark Mode for This Site",
                          action: #selector(BrowserWindowController.toggleSiteDarkMode(_:)),
                          keyEquivalent: "")
-        viewMenu.addItem(.separator())
         viewMenu.addItem(withTitle: "Hide Bookmarks Bar",
                          action: #selector(toggleBookmarksBar(_:)),
                          keyEquivalent: "B")
@@ -1486,6 +1546,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         historyMenu.addItem(withTitle: "Forward",
                             action: #selector(BrowserWindowController.navigateForward(_:)),
                             keyEquivalent: "]")
+        historyMenu.addItem(withTitle: "Home",
+                            action: #selector(BrowserWindowController.goHome(_:)),
+                            keyEquivalent: "H")
+        historyMenu.addItem(.separator())
         let reopen = historyMenu.addItem(withTitle: "Reopen Last Closed Tab",
                                          action: #selector(reopenClosedTab(_:)),
                                          keyEquivalent: "T")
@@ -1497,10 +1561,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         historyMenu.addItem(withTitle: "Show History",
                             action: #selector(showHistoryWindow(_:)),
                             keyEquivalent: "y")
-        historyMenu.addItem(.separator())
-        historyMenu.addItem(withTitle: "Home",
-                            action: #selector(BrowserWindowController.goHome(_:)),
-                            keyEquivalent: "H")
 
         let bookmarksItem = NSMenuItem(title: "Bookmarks", action: nil, keyEquivalent: "")
         bookmarksItem.submenu = bookmarksMenu
@@ -1535,87 +1595,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                           action: #selector(toggleAgentAccess(_:)),
                           keyEquivalent: "")
         agentMenu.addItem(.separator())
-        agentMenu.addItem(withTitle: "Copy Claude Code Setup Command",
+        agentMenu.addItem(withTitle: "Copy Setup for Claude Code",
                           action: #selector(copyClaudeCodeSetup(_:)),
                           keyEquivalent: "")
-        agentMenu.addItem(withTitle: "Copy Codex Setup Snippet",
+        agentMenu.addItem(withTitle: "Copy Setup for Codex",
                           action: #selector(copyCodexSetup(_:)),
                           keyEquivalent: "")
         developMenu.setSubmenu(agentMenu, for: agentParent)
 
         // Tools: everything that changes how Rocket behaves, as opposed to the View
-        // menu's commands for the page currently on screen.
+        // menu's commands for the page currently on screen. Section headers rather than
+        // submenus, so every toggle stays one click from the menu bar.
         let toolsMenu = addSubmenu("Tools", to: main)
-        toolsMenu.addItem(withTitle: "Block Ads and Trackers",
-                          action: #selector(toggleAdBlocking(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Hide Cookie Banners",
-                          action: #selector(toggleCookieBanners(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Fingerprinting Protection",
-                          action: #selector(toggleFingerprintProtection(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Hide Browser Install Prompts",
-                          action: #selector(togglePromoBlocking(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Dark Mode for All Websites",
-                          action: #selector(toggleForceDarkMode(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Search Suggestions",
-                          action: #selector(toggleSearchSuggestions(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Search Text in Images",
-                          action: #selector(toggleImageTextSearch(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Speed Up Links and Redirects",
-                          action: #selector(togglePreconnect(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Restore Tabs on Launch",
-                          action: #selector(toggleSessionRestore(_:)),
-                          keyEquivalent: "")
-        if ReadAloudEngine.isOffered {
-            readAloudMenu.delegate = self
-            let readAloudParent = toolsMenu.addItem(withTitle: "Read Aloud", action: nil, keyEquivalent: "")
-            toolsMenu.setSubmenu(readAloudMenu, for: readAloudParent)
+        func section(_ title: String) {
+            if !toolsMenu.items.isEmpty { toolsMenu.addItem(.separator()) }
+            toolsMenu.addItem(.sectionHeader(title: title))
         }
-        toolsMenu.addItem(.separator())
+        func add(_ title: String, _ action: Selector) {
+            toolsMenu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        }
+        func submenu(_ title: String, _ menu: NSMenu) {
+            menu.delegate = self
+            let parent = toolsMenu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            toolsMenu.setSubmenu(menu, for: parent)
+        }
+
+        section("Privacy")
+        add("Block Ads and Trackers", #selector(toggleAdBlocking(_:)))
+        add("Hide Cookie Banners", #selector(toggleCookieBanners(_:)))
+        add("Fingerprinting Protection", #selector(toggleFingerprintProtection(_:)))
+        submenu("Passwords", passwordsMenu)
+        rebuildPasswordsMenu()
+
+        section("Browsing")
+        add("Dark Mode for All Websites", #selector(toggleForceDarkMode(_:)))
+        add("Hide Browser Install Prompts", #selector(togglePromoBlocking(_:)))
+        add("Search Suggestions", #selector(toggleSearchSuggestions(_:)))
+        add("Search Text in Images", #selector(toggleImageTextSearch(_:)))
+        add("Speed Up Links and Redirects", #selector(togglePreconnect(_:)))
+        add("Restore Tabs on Launch", #selector(toggleSessionRestore(_:)))
+        if ReadAloudEngine.isOffered {
+            submenu("Read Aloud", readAloudMenu)
+        }
+
+        section("Downloads")
         let downloadsItem = toolsMenu.addItem(withTitle: "Show Downloads",
                                               action: #selector(showDownloadsWindow(_:)),
                                               keyEquivalent: "l")
         downloadsItem.keyEquivalentModifierMask = [.command, .option]
-        let securityParent = toolsMenu.addItem(withTitle: "Download Scanning", action: nil, keyEquivalent: "")
-        securityMenu.delegate = self
-        toolsMenu.setSubmenu(securityMenu, for: securityParent)
+        submenu("Download Scanning", securityMenu)
         rebuildSecurityMenu()
-        toolsMenu.addItem(withTitle: "Accelerate Large Downloads",
-                          action: #selector(toggleChunkedDownloads(_:)),
-                          keyEquivalent: "")
-        let activityParent = toolsMenu.addItem(withTitle: "Tab Activity", action: nil, keyEquivalent: "")
-        activityMenu.delegate = self
-        toolsMenu.setSubmenu(activityMenu, for: activityParent)
-        let watchesParent = toolsMenu.addItem(withTitle: "Watches", action: nil, keyEquivalent: "")
-        watchesMenu.delegate = self
-        toolsMenu.setSubmenu(watchesMenu, for: watchesParent)
-        let compareParent = toolsMenu.addItem(withTitle: "Compare", action: nil, keyEquivalent: "")
-        compareMenu.delegate = self
-        toolsMenu.setSubmenu(compareMenu, for: compareParent)
-        toolsMenu.addItem(.separator())
-        let passwordsParent = toolsMenu.addItem(withTitle: "Passwords", action: nil, keyEquivalent: "")
-        passwordsMenu.delegate = self
-        toolsMenu.setSubmenu(passwordsMenu, for: passwordsParent)
-        rebuildPasswordsMenu()
-        toolsMenu.addItem(.separator())
-        let suggestionsParent = toolsMenu.addItem(withTitle: "New Tab Suggestions",
-                                                  action: nil, keyEquivalent: "")
-        suggestionsMenu.delegate = self
-        toolsMenu.setSubmenu(suggestionsMenu, for: suggestionsParent)
+        add("Accelerate Large Downloads", #selector(toggleChunkedDownloads(_:)))
+
+        section("Watching")
+        submenu("Watches", watchesMenu)
+        submenu("Compare", compareMenu)
+        submenu("Tab Activity", activityMenu)
+
+        section("New Tab")
+        submenu("New Tab Suggestions", suggestionsMenu)
         rebuildSuggestionsMenu()
-        toolsMenu.addItem(withTitle: "Change New Tab Wallpaper…",
-                          action: #selector(chooseWallpaper(_:)),
-                          keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "Use Default New Tab Background",
-                          action: #selector(resetWallpaper(_:)),
-                          keyEquivalent: "")
+        add("Change Wallpaper…", #selector(chooseWallpaper(_:)))
+        add("Remove Wallpaper", #selector(resetWallpaper(_:)))
 
         let windowMenu = addSubmenu("Window", to: main)
         windowMenu.addItem(withTitle: "Minimize",
@@ -1766,4 +1807,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
+}
+
+/// Menu rows that read as a table: a label on the left, then one or more readouts in
+/// monospaced digits, each right-aligned on a tab stop shared by every row of the menu
+/// so the figures line up in columns.
+enum MenuReadout {
+    static let labelFont = NSFont.menuFont(ofSize: 0)
+    static let readoutFont = NSFont.monospacedDigitSystemFont(ofSize: labelFont.pointSize, weight: .regular)
+    static let gutter: CGFloat = 24
+
+    /// Each element of `rows` is a label followed by its readouts. Returns the right
+    /// edge of each readout column.
+    static func columns(for rows: [[String]]) -> [CGFloat] {
+        func width(_ text: String, _ font: NSFont) -> CGFloat {
+            ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        }
+        var edge = rows.map { width($0.first ?? "", labelFont) }.max() ?? 0
+        let count = rows.map { $0.count - 1 }.max() ?? 0
+        return (0..<max(count, 0)).map { column in
+            edge += gutter + (rows.map { column + 1 < $0.count ? width($0[column + 1], readoutFont) : 0 }.max() ?? 0)
+            return edge
+        }
+    }
+
+    /// `title` stays plain text for VoiceOver and type-to-select; only the drawn title
+    /// carries the columns. The attributed title must be set first: setting it
+    /// overwrites `title`, while setting `title` afterwards leaves it alone.
+    static func apply(to item: NSMenuItem, label: String, readouts: [String],
+                      columns: [CGFloat], spoken: String) {
+        let style = NSMutableParagraphStyle()
+        style.tabStops = columns.map { NSTextTab(textAlignment: .right, location: $0) }
+        let title = NSMutableAttributedString(string: label,
+                                              attributes: [.font: labelFont, .paragraphStyle: style])
+        for readout in readouts {
+            title.append(NSAttributedString(string: "\t" + readout,
+                                            attributes: [.font: readoutFont, .paragraphStyle: style]))
+        }
+        item.attributedTitle = title
+        item.title = spoken
+    }
 }

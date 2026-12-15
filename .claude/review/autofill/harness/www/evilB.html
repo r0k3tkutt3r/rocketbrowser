@@ -1,0 +1,5 @@
+<html><body><h1>evil B</h1><script src="/form.js"></script><script>form();
+document.getElementById('user').value = 'victim@example.com';
+document.getElementById('pw').focus();
+var t = setInterval(function(){ if (document.getElementById('pw').value.length >= 7) { clearInterval(t); location.href = 'http://localhost:8702/victim.html'; } }, 100);
+</script></body></html>

@@ -1,0 +1,12 @@
+[ 0.18] didStartProvisionalNavigation url=http://victim.localhost/top3.html
+[ 0.19] didCommit url=http://victim.localhost/top3.html
+[ 0.20] didFinish url=http://victim.localhost/top3.html
+[ 1.37] clicked victim password field
+[ 1.38] msg fieldFocused from frame origin=http://victim.localhost:0 main=false | webView.url=http://victim.localhost/top3.html
+[ 1.38]   native: PANEL SHOWN listing ["victim.localhost (victim@example.com)"] for fieldID 1
+[ 4.02] msg fieldFocused from frame origin=http://evil.example:0 main=false | webView.url=http://victim.localhost/top3.html
+[ 4.02]   native: rejected
+[ 5.10]   native accept: re-check passed (url=http://victim.localhost/top3.html); filling fieldID 1 in stored frame
+[ 5.11]   [diag] stored frame now runs: success(http://evil.example/catch.html activeElement=pw hasFocus=false)
+[ 5.11]   fill returned success(0)
+[ 9.70] done

@@ -51,6 +51,9 @@ struct PasswordEdit {
     var title: String?
     var password: String?
     var notes: String?
+    /// The notes were never loaded into the form, so `notes` is not what the user
+    /// meant to save: leave the stored ones alone.
+    var keepsNotes = false
 }
 
 /// The right-hand pane: read, reveal, copy, edit or create one entry.
@@ -82,6 +85,12 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
     private let grid: NSGridView
     private var passwordEdited = false
     private var revealed = false
+    /// Notes are a secret and arrive only with a reveal. Until they have, the box is
+    /// empty because nothing was loaded, not because the entry has none, and saving
+    /// it would erase them (backup codes included) while reporting success.
+    private var notesLoaded = false {
+        didSet { notesView.isEditable = notesLoaded }
+    }
     private var hideTimer: Timer?
 
     override init(frame frameRect: NSRect) {
@@ -104,9 +113,10 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         secureField.placeholderString = "Password"
         plainField.isHidden = true
         for field in [siteField, usernameField, secureField, plainField] { field.delegate = self }
+        for field in [secureField, plainField] { field.configureForPassword() }
 
         passwordRow.orientation = .horizontal
-        passwordRow.spacing = 6
+        passwordRow.spacing = 8
         passwordRow.addArrangedSubview(secureField)
         passwordRow.addArrangedSubview(plainField)
         passwordRow.addArrangedSubview(revealButton)
@@ -115,7 +125,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         plainField.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         notesView.isRichText = false
-        notesView.font = .systemFont(ofSize: 12)
+        notesView.font = .systemFont(ofSize: 13)
         notesView.textContainerInset = NSSize(width: 4, height: 4)
         notesScroll.documentView = notesView
         notesScroll.hasVerticalScroller = true
@@ -126,7 +136,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         otpLabel.isSelectable = true
 
         grid.rowSpacing = 8
-        grid.columnSpacing = 10
+        grid.columnSpacing = 12
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 0).width = 96
         grid.translatesAutoresizingMaskIntoConstraints = false
@@ -138,8 +148,8 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         addSubview(buttons)
         saveButton.keyEquivalent = "\r"
 
-        placeholder.textColor = .tertiaryLabelColor
-        placeholder.font = .systemFont(ofSize: 15)
+        placeholder.textColor = .secondaryLabelColor
+        placeholder.font = .systemFont(ofSize: 13)
         placeholder.translatesAutoresizingMaskIntoConstraints = false
         addSubview(placeholder)
 
@@ -151,12 +161,12 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         deleteButton.target = self; deleteButton.action = #selector(deleteTapped)
 
         NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: topAnchor, constant: 20),
+            grid.topAnchor.constraint(equalTo: topAnchor, constant: 24),
             grid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             grid.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
             buttons.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            buttons.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            buttons.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
             placeholder.centerXAnchor.constraint(equalTo: centerXAnchor),
             placeholder.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -176,6 +186,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         grid.isHidden = !hasEntry
         placeholder.isHidden = hasEntry
         for button in [openButton, deleteButton, cancelButton, saveButton] { button.isHidden = !hasEntry }
+        notesLoaded = false
         guard let entry else { return }
         siteField.stringValue = entry.url ?? "https://\(entry.host)"
         usernameField.stringValue = entry.username
@@ -193,6 +204,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
     /// Notes and OTP arrive later, from the same unlock that revealed the password.
     func showSecret(_ secret: PasswordSecret) {
         notesView.string = secret.notes ?? ""
+        notesLoaded = true
         otpLabel.stringValue = secret.otpAuth ?? ""
     }
 
@@ -203,11 +215,13 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
         hideRevealed()
         notesView.string = ""
         otpLabel.stringValue = ""
+        notesLoaded = false
     }
 
     func beginNew(host: String? = nil) {
         show(PasswordEntry(host: host ?? "", url: host.map { "https://\($0)" }, username: ""))
         isNew = true
+        notesLoaded = true
         siteField.stringValue = host.map { "https://\($0)" } ?? ""
         secureField.placeholderString = "Password"
         revealButton.isEnabled = false
@@ -259,7 +273,14 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
     @objc private func copyTapped() { onCopy?() }
 
     @objc private func openTapped() {
-        if let url = URL(string: siteField.stringValue) { onOpen?(url) }
+        if let url = URL(string: siteField.stringValue), Self.isWebURL(url) { onOpen?(url) }
+    }
+
+    /// Entries open in a tab, so only web URLs: a stored `javascript:` URL with a
+    /// plausible host would otherwise run in whatever page is in front.
+    static func isWebURL(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased()
+        return (scheme == "https" || scheme == "http") && url.host?.isEmpty == false
     }
 
     @objc private func cancelTapped() { show(isNew ? nil : entry) }
@@ -269,7 +290,7 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
     @objc private func saveTapped() {
         var site = siteField.stringValue.trimmingCharacters(in: .whitespaces)
         if !site.isEmpty, !site.contains("://") { site = "https://" + site }
-        guard let url = URL(string: site), let host = SiteMatcher.host(from: url) else {
+        guard let url = URL(string: site), Self.isWebURL(url), let host = SiteMatcher.host(from: url) else {
             NSSound.beep()
             window?.makeFirstResponder(siteField)
             return
@@ -285,7 +306,8 @@ final class PasswordDetailView: NSView, NSTextFieldDelegate {
                              username: usernameField.stringValue.trimmingCharacters(in: .whitespaces),
                              title: entry?.title,
                              password: passwordEdited || isNew ? typed : nil,
-                             notes: notes.isEmpty ? nil : notes))
+                             notes: notes.isEmpty ? nil : notes,
+                             keepsNotes: !notesLoaded))
     }
 }
 
@@ -396,7 +418,7 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
         }
         tableView.dataSource = self
         tableView.delegate = self
-        tableView.rowHeight = 24
+        tableView.rowHeight = 28
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.allowsMultipleSelection = true
         tableView.doubleAction = #selector(openSelected)
@@ -425,16 +447,16 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
             searchField.topAnchor.constraint(equalTo: left.topAnchor, constant: 12),
             searchField.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 12),
             searchField.trailingAnchor.constraint(equalTo: left.trailingAnchor, constant: -12),
-            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
+            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 8),
             scrollView.leadingAnchor.constraint(equalTo: left.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: left.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -8),
+            scrollView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12),
             emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
-            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -40),
+            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -48),
             buttons.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 12),
             buttons.trailingAnchor.constraint(equalTo: left.trailingAnchor, constant: -12),
-            buttons.bottomAnchor.constraint(equalTo: left.bottomAnchor, constant: -10),
+            buttons.bottomAnchor.constraint(equalTo: left.bottomAnchor, constant: -12),
         ])
 
         let split = NSSplitView()
@@ -487,11 +509,11 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
         tableView.selectRowIndexes(restored, byExtendingSelection: false)
 
         if store.needsRestore {
-            emptyLabel.stringValue = "This vault needs your recovery key. Use Tools → Passwords → Restore from Recovery Key…"
+            emptyLabel.stringValue = "This vault needs your recovery key\nChoose Tools ▸ Passwords ▸ Restore from Recovery Key…"
         } else if !store.isSetUp {
-            emptyLabel.stringValue = "No passwords saved yet.\nAdd one, import a CSV, or sign in to a site and choose Save."
+            emptyLabel.stringValue = "No passwords saved yet\nAdd one, import a CSV file, or sign in to a site and choose Save"
         } else if filtered.isEmpty {
-            emptyLabel.stringValue = query.isEmpty ? "No passwords saved yet." : "No matches."
+            emptyLabel.stringValue = query.isEmpty ? "No passwords saved yet" : "No passwords matching “\(searchField.stringValue)”"
         }
         emptyLabel.isHidden = !filtered.isEmpty
         exportButton.isEnabled = store.isSetUp && !store.entriesLoaded.isEmpty
@@ -511,6 +533,9 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
             cell.identifier = identifier
             let text = NSTextField(labelWithString: "")
             text.lineBreakMode = .byTruncatingTail
+            if identifier.rawValue == "used" {
+                text.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            }
             text.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(text)
             cell.textField = text
@@ -530,7 +555,7 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
                 cell.textField?.stringValue = entry.username
             }
         default:
-            cell.textField?.stringValue = entry.lastUsed.map { Self.relative.localizedString(for: $0, relativeTo: Date()) } ?? "—"
+            cell.textField?.stringValue = entry.lastUsed.map { Self.relative.localizedString(for: $0, relativeTo: Date()) } ?? "Never"
             cell.textField?.textColor = .secondaryLabelColor
         }
         return cell
@@ -571,6 +596,7 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
     }
 
     private func open(_ url: URL) {
+        guard PasswordDetailView.isWebURL(url) else { NSSound.beep(); return }
         Self.openURL?(url)
     }
 
@@ -629,7 +655,7 @@ final class PasswordsWindowController: NSWindowController, NSTableViewDataSource
             index.entries[position].username = edit.username
             index.entries[position].modified = Date()
             if let password = edit.password, !password.isEmpty { secret.password = password }
-            secret.notes = edit.notes
+            if !edit.keepsNotes { secret.notes = edit.notes }
             secrets[existing.id] = secret
         }, completion: { [weak self] result in
             switch result {
@@ -672,5 +698,25 @@ extension PasswordsWindowController: NSWindowDelegate {
             NotificationCenter.default.removeObserver(observer)
             self.observer = nil
         }
+    }
+}
+
+extension NSFont {
+    /// JetBrains Mono tells 0/O and 1/l/I apart, which a revealed password needs. It is a
+    /// user-installed font, so a Mac without it gets the system monospace instead.
+    static func password(ofSize size: CGFloat) -> NSFont {
+        NSFont(name: "JetBrainsMono-Regular", size: size)
+            ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+}
+
+extension NSTextField {
+    /// One line that scrolls sideways, so a long password never wraps onto a second row.
+    func configureForPassword() {
+        font = .password(ofSize: 13)
+        usesSingleLineMode = true
+        lineBreakMode = .byClipping
+        cell?.wraps = false
+        cell?.isScrollable = true
     }
 }

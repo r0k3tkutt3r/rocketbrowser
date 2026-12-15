@@ -17,8 +17,8 @@ final class HistoryRowView: NSTableCellView {
         // The middle of a long URL is the throwaway part; the host and the last path
         // component are what identify the page.
         subtitleLabel.lineBreakMode = .byTruncatingMiddle
-        timeLabel.font = .systemFont(ofSize: 11)
-        timeLabel.textColor = .tertiaryLabelColor
+        timeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        timeLabel.textColor = .secondaryLabelColor
         timeLabel.alignment = .right
 
         for label in [titleLabel, subtitleLabel, timeLabel] {
@@ -31,10 +31,10 @@ final class HistoryRowView: NSTableCellView {
 
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: timeLabel.leadingAnchor, constant: -8),
             subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
             subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: timeLabel.leadingAnchor, constant: -8),
             timeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             timeLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -58,13 +58,13 @@ final class HistoryHeaderRowView: NSTableCellView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        label.font = .systemFont(ofSize: 11, weight: .semibold)
+        label.font = .systemFont(ofSize: 12, weight: .semibold)
         label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
     }
 
@@ -133,7 +133,7 @@ final class HistoryWindowController: NSWindowController {
         guard let window else { return }
         let container = NSView()
 
-        searchField.placeholderString = "Search History"
+        searchField.placeholderString = "Search history"
         searchField.target = self
         searchField.action = #selector(searchChanged)
         // Fire per keystroke rather than only on Return.
@@ -163,8 +163,8 @@ final class HistoryWindowController: NSWindowController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
         emptyLabel.alignment = .center
-        emptyLabel.font = .systemFont(ofSize: 12)
-        emptyLabel.textColor = .tertiaryLabelColor
+        emptyLabel.font = .systemFont(ofSize: 13)
+        emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.maximumNumberOfLines = 3
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -184,25 +184,25 @@ final class HistoryWindowController: NSWindowController {
         }
 
         NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
+            searchField.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
             searchField.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
             searchField.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
 
-            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
+            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 8),
             scrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: separator.topAnchor),
 
             emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
-            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -40),
+            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -48),
 
             separator.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            separator.bottomAnchor.constraint(equalTo: clearButton.topAnchor, constant: -8),
+            separator.bottomAnchor.constraint(equalTo: clearButton.topAnchor, constant: -12),
 
             clearButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
-            clearButton.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
+            clearButton.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
         ])
         window.contentView = container
         window.initialFirstResponder = searchField
@@ -266,8 +266,8 @@ final class HistoryWindowController: NSWindowController {
             // Recording is gated on the suggestions setting, so an empty window here
             // is a setting, not a bug. Say which one rather than showing a blank list.
             emptyLabel.stringValue = """
-            History isn’t being recorded.
-            Turn on Tools ▸ New Tab Suggestions ▸ Show Suggestions to start recording.
+            History isn’t being recorded
+            It starts when Tools ▸ New Tab Suggestions ▸ Show Suggestions is on
             """
         } else {
             emptyLabel.stringValue = "No history yet"
@@ -374,7 +374,9 @@ extension HistoryWindowController: NSTableViewDataSource, NSTableViewDelegate {
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         guard rows.indices.contains(row) else { return 44 }
-        if case .header = rows[row] { return 28 }
+        // Taller than the label needs so the gap above a date reads as a section break
+        // while the label still sits close to its own visits.
+        if case .header = rows[row] { return 40 }
         return 44
     }
 

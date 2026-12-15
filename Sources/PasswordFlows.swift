@@ -89,8 +89,8 @@ enum PasswordFlows {
         intro.messageText = "Set Up Rocket Passwords"
         intro.informativeText = """
         Passwords are encrypted on this Mac and unlocked with Touch ID or your Mac login \
-        password. You'll get a recovery key next — the only way to open them on another \
-        Mac, or after this one is erased.
+        password. Next you'll get a recovery key, the only way to open them on another \
+        Mac or after this one is erased.
         """
         intro.addButton(withTitle: "Continue")
         intro.addButton(withTitle: "Cancel")
@@ -127,6 +127,22 @@ enum PasswordFlows {
             alert?.buttons[0].isEnabled = acknowledged
         }
         run(alert, in: window) { _ in completion() }
+    }
+
+    static func warnRecoveryDamaged(in window: NSWindow?) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Your Recovery Key May No Longer Work"
+        alert.informativeText = """
+        The part of the vault your recovery key opens was changed or damaged. Your \
+        passwords still open on this Mac, but the key you saved may not restore them \
+        anywhere else. Make a new recovery key while this Mac can still open the vault.
+        """
+        alert.addButton(withTitle: "Make New Recovery Key")
+        alert.addButton(withTitle: "Later")
+        run(alert, in: window) { response in
+            if response == .alertFirstButtonReturn { changeRecoveryKey(from: window) }
+        }
     }
 
     static func changeRecoveryKey(from window: NSWindow?) {
@@ -247,7 +263,7 @@ enum PasswordFlows {
                                           from window: NSWindow?, csv url: URL?) {
         ensureSetUp(from: window) { ready in
             guard ready else { return }
-            PasswordStore.shared.mutate(reason: reason, { index, secrets -> (Int, Int, Int) in
+            PasswordStore.shared.mutate(reason: reason, { index, secrets -> PasswordImport.MergePlan in
                 let plan = PasswordImport.merge(parsed.credentials, into: index.entries) { secrets[$0]?.password }
                 for (entry, credential) in plan.updates {
                     guard let position = index.entries.firstIndex(where: { $0.id == entry.id }) else { continue }
@@ -255,8 +271,12 @@ enum PasswordFlows {
                     if index.entries[position].url == nil { index.entries[position].url = credential.url }
                     if index.entries[position].title == nil { index.entries[position].title = credential.title }
                     let old = secrets[entry.id]
+                    // An import cannot know which password is current, so the one it
+                    // replaces stays in the notes instead of disappearing.
+                    let replaced = old.map { "Password before import on \(Date().formatted(date: .abbreviated, time: .omitted)): \($0.password)" }
+                    let notes = [credential.notes ?? old?.notes, replaced].compactMap { $0 }.joined(separator: "\n\n")
                     secrets[entry.id] = PasswordSecret(password: credential.password,
-                                                       notes: credential.notes ?? old?.notes,
+                                                       notes: notes.isEmpty ? nil : notes,
                                                        otpAuth: credential.otpAuth ?? old?.otpAuth)
                 }
                 for credential in plan.additions {
@@ -266,22 +286,30 @@ enum PasswordFlows {
                     secrets[entry.id] = PasswordSecret(password: credential.password,
                                                        notes: credential.notes, otpAuth: credential.otpAuth)
                 }
-                return (plan.additions.count, plan.updates.count, plan.skipped)
+                return plan
             }, completion: { result in
                 switch result {
                 case .failure(let error):
                     present(error, in: window)
-                case .success(let (added, updated, skipped)):
+                case .success(let plan):
                     let alert = NSAlert()
                     alert.messageText = "Import Finished"
-                    var parts = ["Imported \(added)", "updated \(updated)", "skipped \(skipped) duplicate\(skipped == 1 ? "" : "s")"]
+                    let skipped = plan.skipped
+                    var parts = ["Imported \(plan.additions.count)"]
+                    if !plan.updates.isEmpty {
+                        parts.append("updated \(plan.updates.count) (each old password is kept in that entry's notes)")
+                    }
+                    if plan.keptSeparately > 0 {
+                        parts.append("\(plan.keptSeparately) kept as separate entries because the same account had another password")
+                    }
+                    parts.append("skipped \(skipped) exact duplicate\(skipped == 1 ? "" : "s")")
                     if parsed.unreadableRows > 0 { parts.append("\(parsed.unreadableRows) row\(parsed.unreadableRows == 1 ? "" : "s") unreadable") }
                     guard let url else {
                         alert.informativeText = parts.joined(separator: ", ") + "."
                         run(alert, in: window) { _ in }
                         return
                     }
-                    alert.informativeText = parts.joined(separator: ", ") + ".\n\nThe CSV still holds every password in plain text. Move it to the Trash? (The Trash is not a secure erase — empty it, and remember other copies may exist.)"
+                    alert.informativeText = parts.joined(separator: ", ") + ".\n\nThe CSV file still holds every password in plain text. Move it to the Trash? Moving it is not a secure erase, so empty the Trash afterwards, and remember other copies may exist."
                     alert.addButton(withTitle: "Move to Trash")
                     alert.addButton(withTitle: "Keep File")
                     run(alert, in: window) { response in
@@ -347,17 +375,17 @@ final class RecoveryKeyAccessoryView: NSView {
     init(key: String) {
         self.key = key
         checkbox = NSButton(checkboxWithTitle: "I've saved this key somewhere safe", target: nil, action: nil)
-        super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 84))
+        super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 80))
 
         let field = NSTextField(labelWithString: key)
         field.isSelectable = true
-        field.font = .monospacedSystemFont(ofSize: 14, weight: .medium)
+        field.font = .monospacedSystemFont(ofSize: 15, weight: .medium)
         field.alignment = .center
-        field.frame = NSRect(x: 0, y: 52, width: 318, height: 24)
+        field.frame = NSRect(x: 0, y: 48, width: 312, height: 24)
         addSubview(field)
 
         let copy = NSButton(title: "Copy", target: self, action: #selector(copyKey))
-        copy.frame = NSRect(x: 322, y: 48, width: 78, height: 30)
+        copy.frame = NSRect(x: 320, y: 44, width: 80, height: 32)
         addSubview(copy)
 
         checkbox.target = self

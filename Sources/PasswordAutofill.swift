@@ -246,8 +246,47 @@ enum PasswordAutofill {
         // likes and it reaches this world too, so an ungated `focusin` would let a page
         // raise the real account panel over a decoy of its own drawing, and an ungated
         // `submit` would let it forge a save prompt for a password it chose.
+        //
+        // `isTrusted` is not enough for focus: a page calling `el.focus()` from script
+        // produces a trusted focusin. So a field only raises the panel when the user
+        // just put focus there (a press on it or its label, or Tab) and it is plainly
+        // on screen, never a 2 px box or one inside a transparent parent that a page
+        // focused on its own and positioned where it liked.
+        var lastGesture = { at: 0, target: null, viaTab: false };
+        function userMovedFocusTo(el) {
+            if (Date.now() - lastGesture.at > 1000) { return false; }
+            if (lastGesture.viaTab) { return true; }
+            var t = lastGesture.target;
+            if (!t || t.nodeType !== 1) { return false; }
+            if (t === el || el.contains(t)) { return true; }
+            var label = t.closest('label');
+            return !!label && label.control === el;
+        }
+        function plainlyVisible(el) {
+            if (!isVisible(el)) { return false; }
+            var rect = el.getBoundingClientRect();
+            if (rect.width < 10 || rect.height < 8) { return false; }
+            var opacity = 1;
+            for (var node = el; node && node.nodeType === 1; node = node.parentElement) {
+                opacity *= parseFloat(getComputedStyle(node).opacity) || 0;
+            }
+            if (opacity < 0.1) { return false; }
+            // Whatever is drawn at the field's centre has to be the field: this is what
+            // catches one covered by the page's own decoy.
+            var hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return !!hit && (hit === el || el.contains(hit));
+        }
+        document.addEventListener('pointerdown', function (e) {
+            if (e.isTrusted) { lastGesture = { at: Date.now(), target: e.target, viaTab: false }; }
+        }, true);
+        document.addEventListener('keydown', function (e) {
+            if (e.isTrusted) { lastGesture = { at: Date.now(), target: e.target, viaTab: e.key === 'Tab' }; }
+        }, true);
         document.addEventListener('focusin', function (e) {
             if (!e.isTrusted) { return; }
+            // Rocket's own el.focus() after a fill lands here with no gesture before it;
+            // leaving `focused` alone is what keeps that from reading as a blur.
+            if (classify(e.target) && !(userMovedFocusTo(e.target) && plainlyVisible(e.target))) { return; }
             reportFocus(e.target);
         }, true);
         document.addEventListener('focusout', function (e) {
@@ -260,9 +299,12 @@ enum PasswordAutofill {
         }, true);
         // Clicking a field that already has focus brings the list back, like Chrome.
         // Trusted only, so a page cannot use it to re-arm the panel on its own.
+        // It is also the way in for a field the page focused itself on load, which no
+        // longer raises the panel until the user clicks it.
         document.addEventListener('mousedown', function (e) {
             if (!e.isTrusted) { return; }
-            if (focused && e.target === focused.el && !panel.visible) { reportFocus(e.target); }
+            if (e.target === document.activeElement && !panel.visible && classify(e.target)
+                && plainlyVisible(e.target)) { reportFocus(e.target); }
         }, true);
         var moveTimer = null;
         function moved() {
@@ -510,8 +552,11 @@ enum PasswordAutofill {
             if (!info) { return; }
             if (info.usernameOnly) { captureUsername(e.target); } else { capture(info.record); }
         }
+        // A page's own form.requestSubmit() fires a trusted submit too, which let it
+        // pick the moment, and the username, of a save prompt. A real submit follows a
+        // key press or a click.
         document.addEventListener('submit', function (e) {
-            if (!e.isTrusted) { return; }
+            if (!e.isTrusted || Date.now() - lastGesture.at > 2000) { return; }
             captureAll(function (record) { return record.form === e.target; });
             captureUsernameOnly();
         }, true);
@@ -655,11 +700,34 @@ final class PasswordAutofillController {
     /// advertisement on a bank page would have been offered the bank's accounts, and a
     /// fake login form inside it could have collected the fill. A same-origin
     /// `about:blank` frame inherits its parent's host and so is unaffected.
+    ///
+    /// The main frame is held to its own origin too. `webView.url` names the
+    /// destination the moment a navigation starts, while the outgoing document is still
+    /// on screen running script, so a page that begins loading a slow URL on a bank's
+    /// domain would otherwise be treated as the bank for as long as that load lasts.
     private func frameBelongsToPage(_ frame: WKFrameInfo, pageHost: String) -> Bool {
-        if frame.isMainFrame { return true }
-        let frameHost = frame.securityOrigin.host
-        guard !frameHost.isEmpty else { return false }
+        guard let origin = Self.serializedOrigin(frame.securityOrigin),
+              let url = URL(string: origin), let frameHost = SiteMatcher.host(from: url) else { return false }
+        if frame.isMainFrame { return frameHost == pageHost }
         return SiteMatcher.matches(entryHost: frameHost, pageHost: pageHost)
+    }
+
+    /// An origin as the page itself serializes it (`self.origin`): scheme, host, and a
+    /// port only when it is not the scheme's default. Nil for an opaque origin.
+    static func serializedOrigin(_ origin: WKSecurityOrigin) -> String? {
+        guard !origin.protocol.isEmpty, !origin.host.isEmpty else { return nil }
+        return serializedOrigin(scheme: origin.protocol, host: origin.host, port: origin.port)
+    }
+
+    static func serializedOrigin(of url: URL) -> String? {
+        guard let scheme = url.scheme, let host = url.host, !host.isEmpty else { return nil }
+        return serializedOrigin(scheme: scheme, host: host, port: url.port ?? 0)
+    }
+
+    private static func serializedOrigin(scheme: String, host: String, port: Int) -> String {
+        let scheme = scheme.lowercased(), host = host.lowercased()
+        let isDefault = port == 0 || (scheme == "https" && port == 443) || (scheme == "http" && port == 80)
+        return isDefault ? "\(scheme)://\(host)" : "\(scheme)://\(host):\(port)"
     }
 
     private func fieldFocused(_ body: [String: Any], frame: WKFrameInfo) {
@@ -821,7 +889,7 @@ final class PasswordAutofillController {
             // Never submitted: a sign-up form still needs the rest of its boxes.
             fill(fieldID: focused.id, username: nil, password: generated,
                  submit: false, generated: true, in: focused.frame)
-            hold(generated: generated)
+            hold(generated: generated, from: focused.frame)
         case .manage:
             PasswordsWindowController.shared.show()
         case .caption:
@@ -837,12 +905,19 @@ final class PasswordAutofillController {
     }
 
     /// The password rides as an argument, never spliced into JavaScript source.
+    ///
+    /// WebKit runs this in whatever document the frame holds *now*, and a frame can be
+    /// pointed somewhere else during the seconds Touch ID takes. So the document has to
+    /// prove it still has the origin the field was focused in; `self.origin` is read
+    /// in Rocket's own world, where the page cannot redefine it.
     private func fill(fieldID: Int, username: String?, password: String?,
-                      submit: Bool, generated: Bool = false, in frame: WKFrameInfo?) {
+                      submit: Bool, generated: Bool = false, in frame: WKFrameInfo) {
+        guard let origin = Self.serializedOrigin(frame.securityOrigin) else { return }
         owner?.webView.callAsyncJavaScript(
-            "return window.__rocketPasswords ? window.__rocketPasswords.fill(fieldID, username, password, submit, generated) : false;",
+            "if (self.origin !== origin) { return false; } return window.__rocketPasswords ? window.__rocketPasswords.fill(fieldID, username, password, submit, generated) : false;",
             arguments: ["fieldID": fieldID, "username": username ?? NSNull(),
-                        "password": password ?? NSNull(), "submit": submit, "generated": generated],
+                        "password": password ?? NSNull(), "submit": submit, "generated": generated,
+                        "origin": origin],
             in: frame, in: PasswordAutofill.world) { _ in }
     }
 
@@ -853,11 +928,12 @@ final class PasswordAutofillController {
     /// the user typed that costs a save offer; for one Rocket invented, and that the
     /// site is about to start demanding, it destroys the only copy. A real submit
     /// replaces this with the same password and the username that went with it.
-    private func hold(generated password: String) {
+    private func hold(generated password: String, from frame: WKFrameInfo) {
         guard let owner, !owner.isPrivate,
-              let pageURL = owner.webView.url, let host = SiteMatcher.host(from: pageURL) else { return }
+              let origin = Self.serializedOrigin(frame.securityOrigin),
+              let originURL = URL(string: origin), let host = SiteMatcher.host(from: originURL) else { return }
         pendingCredential?.password.wipe()
-        pendingCredential = PendingCredential(host: host, url: pageURL.absoluteString, username: "",
+        pendingCredential = PendingCredential(host: host, url: origin, username: "",
                                               password: SecureString(password), capturedAt: Date(),
                                               filledByRocket: true, isSignUp: true, generated: true)
     }
@@ -875,16 +951,19 @@ final class PasswordAutofillController {
                 defer { secret.wipe() }
                 // The page can navigate while the authentication sheet is up; the
                 // credential must not follow it to a different site.
+                // The URL can already name a page that has not replaced the document
+                // yet, so the document checks its own origin against it before filling.
                 guard let nowURL = owner.webView.url, let nowHost = SiteMatcher.host(from: nowURL),
-                      SiteMatcher.matches(entryHost: entry.host, pageHost: nowHost) else { return }
+                      SiteMatcher.matches(entryHost: entry.host, pageHost: nowHost),
+                      let origin = Self.serializedOrigin(of: nowURL) else { return }
                 secret.withString { password in
                     // Never submits: this is the fallback for pages where detection
                     // found nothing, so it fills the first login form on the page —
                     // one the user has not pointed at and cannot see Rocket choosing.
                     owner.webView.callAsyncJavaScript(
-                        "return window.__rocketPasswords ? window.__rocketPasswords.fillActive(username, password, submit) : false;",
+                        "if (self.origin !== origin) { return false; } return window.__rocketPasswords ? window.__rocketPasswords.fillActive(username, password, submit) : false;",
                         arguments: ["username": entry.username, "password": password,
-                                    "submit": false],
+                                    "submit": false, "origin": origin],
                         in: nil, in: PasswordAutofill.world) { _ in }
                 }
                 self?.markUsedIfRecorded(entry.id)

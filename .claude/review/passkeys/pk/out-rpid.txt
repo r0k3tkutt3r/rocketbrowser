@@ -1,0 +1,21 @@
+ok  isValid(rpID: example.com, for: login.example.com) = true   spec: true   registrable(host)=example.com
+ok  isValid(rpID: EXAMPLE.COM, for: login.example.com) = true   spec: true   registrable(host)=example.com
+ok  isValid(rpID: com, for: example.com) = false   spec: false   registrable(host)=example.com
+ok  isValid(rpID: com., for: example.com.) = false   spec: false   registrable(host)=example.com.
+BAD isValid(rpID: example.com., for: a.b.example.com.) = false   spec: true   registrable(host)=example.com
+BAD isValid(rpID: b.example.com., for: a.b.example.com.) = false   spec: true   registrable(host)=example.com
+ok  isValid(rpID: co.uk, for: bank.co.uk) = false   spec: false   registrable(host)=bank.co.uk
+ok  isValid(rpID: 3.4, for: 1.2.3.4) = false   spec: false   registrable(host)=1.2.3.4
+ok  isValid(rpID: 1.2.3.4, for: 1.2.3.4) = true   spec: true   registrable(host)=1.2.3.4
+ok  isValid(rpID: 0.1, for: 127.0.0.1) = false   spec: false   registrable(host)=127.0.0.1
+ok  isValid(rpID: localhost, for: a.localhost) = false   spec: false   registrable(host)=a.localhost
+ok  isValid(rpID: github.io, for: victim.github.io) = false   spec: false   registrable(host)=victim.github.io
+ok  isValid(rpID: on.aws, for: x.lambda-url.on.aws) = false   spec: false   registrable(host)=x.lambda-url.on.aws
+ok  isValid(rpID: io, for: x.io) = false   spec: false   registrable(host)=x.io
+ok  isValid(rpID: xn--80ak6aa92e.com, for: www.xn--80ak6aa92e.com) = true   spec: true   registrable(host)=xn--80ak6aa92e.com
+ok  isValid(rpID: www.com, for: www.com) = true   spec: true   registrable(host)=com
+BAD isValid(rpID: co.uk, for: www.co.uk) = true   spec: false   registrable(host)=co.uk
+BAD isValid(rpID: github.io, for: www.github.io) = true   spec: false   registrable(host)=github.io
+BAD isValid(rpID: s3.amazonaws.com, for: www.s3.amazonaws.com) = true   spec: false   registrable(host)=amazonaws.com
+BAD isValid(rpID: blogspot.com, for: www.blogspot.com) = true   spec: false   registrable(host)=blogspot.com
+mismatches: 6

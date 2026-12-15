@@ -1,0 +1,11 @@
+[ 0.16] didStartProvisionalNavigation url=http://127.0.0.1:8701/evilB.html
+[ 0.16] didCommit url=http://127.0.0.1:8701/evilB.html
+[ 0.17] didFinish url=http://127.0.0.1:8701/evilB.html
+[ 1.68] typed 7 keys
+[ 2.39] didStartProvisionalNavigation url=http://localhost:8702/victim.html
+[ 2.40] didCommit url=http://localhost:8702/victim.html
+[ 2.40] msg credentialsSubmitted from frame origin=http://127.0.0.1:8701 main=true | webView.url=http://localhost:8702/victim.html
+[ 2.40]   native: pendingCredential host=localhost:8702 username=victim@example.com password=hunter2
+[ 2.40]   native: SavePolicy.decide -> offerUpdate(t.PasswordEntry(id: 796CD937-40C2-4535-A0ED-A1467AF86BA3, host: "localhost:8702", username: "victim@example.com", lastUsed: nil))
+[ 2.40] didFinish url=http://localhost:8702/victim.html
+[ 9.68] done

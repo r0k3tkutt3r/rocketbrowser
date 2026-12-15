@@ -91,44 +91,49 @@ enum Comparison {
         <meta name="color-scheme" content="light dark">
         <title>Compare</title>
         <style>
-            :root { color-scheme: light dark; --card: #fff; --line: rgba(0,0,0,.10); --dim: #6b6b76; --best: #128a4a; }
+            :root { color-scheme: light dark; --bg: #fafafa; --card: #fff; --raised: #f4f4f5;
+                    --line: rgba(23,23,23,.08); --text: #171717; --dim: #525252; --faint: #737373;
+                    --best: #16a34a; --worse: #dc2626; --ease: cubic-bezier(0.22, 1, 0.36, 1); }
             @media (prefers-color-scheme: dark) {
-                :root { --card: #1c1c22; --line: rgba(255,255,255,.12); --dim: #9a9aa6; --best: #4fd18b; }
+                :root { --bg: #141415; --card: #19191b; --raised: #232325; --line: rgba(237,237,237,.08);
+                        --text: #ededed; --dim: #a1a1a6; --faint: #85858b; --best: #4cc38a; --worse: #e5484d; }
             }
-            body { margin: 0; padding: 32px 20px 64px; background: Canvas; color: CanvasText;
-                   font: 14px -apple-system, sans-serif; }
+            body { margin: 0; padding: 32px 24px 64px; background: var(--bg); color: var(--text);
+                   font: 13px -apple-system, sans-serif; }
             main { max-width: 720px; margin: 0 auto; }
-            header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 26px; }
-            h1 { font-size: 26px; font-weight: 700; margin: 0; letter-spacing: -.4px; }
-            #refresh { margin-left: auto; font: inherit; font-size: 12px; padding: 5px 12px;
-                       border-radius: 999px; border: 1px solid var(--line); background: var(--card);
-                       color: inherit; cursor: pointer; }
-            #refresh:disabled { opacity: .5; cursor: default; }
-            h2 { font-size: 15px; font-weight: 600; margin: 30px 0 10px; }
+            header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+            h1 { font-size: 28px; font-weight: 500; margin: 0; letter-spacing: -0.01em; }
+            #refresh { margin-left: auto; font: inherit; font-weight: 500; height: 32px; padding: 0 12px;
+                       border-radius: 8px; border: 1px solid var(--line); background: var(--raised);
+                       color: inherit; cursor: pointer; transition: background-color 150ms var(--ease); }
+            #refresh:hover:not(:disabled) { background: var(--card); }
+            #refresh:disabled { color: var(--faint); cursor: default; }
+            h2 { font-size: 15px; font-weight: 500; margin: 32px 0 12px; }
             h2 .sub { font-weight: 400; color: var(--dim); font-size: 13px; margin-left: 8px; }
             ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
             li { display: flex; align-items: stretch; background: var(--card);
                  border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-            li.best { border-color: var(--best); }
-            a { flex: 1; display: block; padding: 12px 14px; text-decoration: none; color: inherit; }
-            a:hover { background: rgba(127,127,127,.08); }
-            .value { font-size: 19px; font-weight: 650; letter-spacing: -.3px;
-                     font-variant-numeric: tabular-nums; }
+            a { flex: 1; min-width: 0; display: block; padding: 12px 16px; text-decoration: none; color: inherit;
+                transition: background-color 150ms var(--ease); }
+            a:hover { background: var(--raised); }
+            .value, .plus { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+            .value { font-size: 20px; font-weight: 500; }
             li.best .value { color: var(--best); }
-            .tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px;
-                   vertical-align: 3px; margin-left: 8px; color: var(--best); }
-            .plus { font-size: 12px; font-weight: 500; color: var(--dim); margin-left: 8px;
-                    vertical-align: 2px; }
-            .name { margin-top: 3px; font-size: 13px; overflow: hidden; text-overflow: ellipsis;
+            .value.text { font-family: inherit; font-size: 15px; font-weight: 400; color: var(--dim); }
+            .tag { font-size: 12px; color: var(--faint); margin-left: 8px; }
+            .plus { font-size: 12px; color: var(--dim); margin-left: 8px; }
+            .name { margin-top: 4px; font-size: 13px; overflow: hidden; text-overflow: ellipsis;
                     white-space: nowrap; }
-            .meta { margin-top: 3px; font-size: 12px; color: var(--dim); }
-            .down { color: var(--best); }
-            .up { color: #d1443c; }
-            .remove { width: 38px; border: 0; border-left: 1px solid var(--line); background: none;
-                      color: var(--dim); font-size: 13px; cursor: pointer; }
-            .remove:hover { background: rgba(127,127,127,.10); color: inherit; }
+            .meta { margin-top: 4px; font-size: 12px; color: var(--dim); }
+            .down { color: var(--text); }
+            .up { color: var(--worse); }
+            .remove { display: flex; align-items: center; justify-content: center; width: 40px; padding: 0;
+                      border: 0; border-left: 1px solid var(--line); background: none; color: var(--faint);
+                      cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+            .remove:hover { background: var(--raised); color: var(--text); }
+            .remove svg { width: 16px; height: 16px; }
             .empty { color: var(--dim); line-height: 1.6; }
-            code { background: rgba(127,127,127,.14); padding: 1px 5px; border-radius: 4px; }
+            code { background: var(--raised); padding: 2px 6px; border-radius: 6px; }
         </style>
         </head>
         <body>
@@ -185,7 +190,8 @@ enum Comparison {
     private static func row(for item: PageWatch, in group: Group,
                             relative: RelativeDateTimeFormatter, now: Date) -> String {
         let isBest = group.lowest?.id == item.id
-        var value = "<span class=\"value\">\(escaped(item.value))</span>"
+        let numeric = WatchValue.number(from: item.value) != nil
+        var value = "<span class=\"value\(numeric ? "" : " text")\">\(escaped(item.value))</span>"
         if isBest { value += "<span class=\"tag\">Lowest</span>" }
         if let premium = Comparison.premium(of: item, in: group) {
             value += "<span class=\"plus\">+\(escaped(format(premium)))</span>"
@@ -217,14 +223,14 @@ enum Comparison {
             <div class="name">\(escaped(item.title))</div>
             <div class="meta">\(meta.joined(separator: " · "))</div>
           </a>
-          <button class="remove" data-id="\(attribute(item.id.uuidString))" title="Remove from comparison">✕</button>
+          <button class="remove" data-id="\(attribute(item.id.uuidString))" title="Remove from comparison" aria-label="Remove from comparison"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
         </li>
         """
     }
 
     /// Two decimals unless the difference is whole money.
     static func format(_ amount: Double) -> String {
-        amount == amount.rounded() ? String(Int(amount)) : String(format: "%.2f", amount)
+        String(format: "%.2f", amount)
     }
 
     private static func escaped(_ text: String) -> String { htmlEscaped(text) }

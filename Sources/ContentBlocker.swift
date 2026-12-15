@@ -59,6 +59,11 @@ final class ContentBlocker {
         if isIncognito || adsEnabled, let adsRuleList {
             userContent.add(adsRuleList)
         }
+        if isIncognito || adsEnabled {
+            userContent.addUserScript(WKUserScript(source: Self.signInWallScript,
+                                                   injectionTime: .atDocumentStart,
+                                                   forMainFrameOnly: true))
+        }
         if isIncognito || cookieBannersHidden, let cookiesRuleList {
             userContent.add(cookiesRuleList)
             userContent.addUserScript(WKUserScript(source: Self.scrollUnlockScript,
@@ -202,6 +207,33 @@ final class ContentBlocker {
         let data = try! JSONSerialization.data(withJSONObject: rules)
         return String(data: data, encoding: .utf8)!
     }
+
+    /// Hides the "See more on Facebook" log-in modal that Facebook throws over public
+    /// pages (Marketplace listings especially) when you are signed out. Facebook's
+    /// class names are generated and churn, so the modal is matched by what it is: a
+    /// `role="dialog"` holding the real log-in form (`email` + `pass` inputs). That
+    /// pairing is what keeps a signed-in "re-enter your password" prompt, which has no
+    /// email field, untouched, and the header's own log-in form is not in a dialog, so
+    /// signing in still works. What is hidden is Facebook's `__fb-*-mode` layer root
+    /// around the dialog, which takes the dimmed backdrop with it.
+    ///
+    /// It is a stylesheet added at document start, not a script that hunts for the
+    /// modal: a script at document end only runs once Facebook's bundles have loaded,
+    /// which left the modal on screen for seconds. A `:has()` rule applies the moment
+    /// the modal is inserted, before it paints, with nothing left to observe.
+    static let signInWallScript = """
+    (function () {
+        'use strict';
+        if (!/(^|\\.)facebook\\.com$/i.test(location.hostname)) { return; }
+        if (/^\\/(login|checkpoint|recover|r\\.php|reg)(\\/|$)/i.test(location.pathname)) { return; }
+        const wall = ':has([role="dialog"] input[name="email"])'
+                   + ':has([role="dialog"] input[name="pass"][type="password"])';
+        const style = document.createElement('style');
+        style.textContent = 'div.__fb-light-mode' + wall + ', div.__fb-dark-mode' + wall
+                          + ' { display: none !important; }';
+        document.documentElement.appendChild(style);
+    })();
+    """
 
     /// Some sites lock page scrolling while their (now hidden) consent banner is up.
     /// If a known consent host is in the DOM, clear the usual scroll locks.

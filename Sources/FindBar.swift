@@ -19,6 +19,8 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
     var onClose: (() -> Void)?
 
     static let barHeight: CGFloat = 36
+    private static let readoutFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    private static let textFont = NSFont.systemFont(ofSize: 11)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -42,7 +44,6 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
         field.font = .systemFont(ofSize: 12)
         field.focusRingType = .default
 
-        countLabel.font = .systemFont(ofSize: 11)
         countLabel.textColor = .secondaryLabelColor
         countLabel.alignment = .right
         countLabel.lineBreakMode = .byTruncatingTail
@@ -56,7 +57,6 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
         doneButton.title = "Done"
         doneButton.bezelStyle = .rounded
         doneButton.controlSize = .small
-        doneButton.font = .systemFont(ofSize: 11)
         doneButton.target = self
         doneButton.action = #selector(doneTapped)
 
@@ -65,10 +65,10 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
         let stack = NSStackView(views: [field, countLabel, previousButton, nextButton, doneButton])
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 6
-        stack.setCustomSpacing(10, after: countLabel)
+        stack.spacing = 8
+        stack.setCustomSpacing(12, after: countLabel)
         stack.setCustomSpacing(2, after: previousButton)
-        stack.setCustomSpacing(10, after: nextButton)
+        stack.setCustomSpacing(12, after: nextButton)
         stack.translatesAutoresizingMaskIntoConstraints = false
         separator.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -79,7 +79,7 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
             field.widthAnchor.constraint(equalToConstant: 260),
-            countLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 90),
+            countLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 92),
             separator.leadingAnchor.constraint(equalTo: leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: trailingAnchor),
             separator.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -94,7 +94,8 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
     }
 
     private func configure(_ button: NSButton, symbol: String, label: String, action: Selector) {
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
         button.bezelStyle = .texturedRounded
         button.controlSize = .small
         button.imagePosition = .imageOnly
@@ -108,6 +109,9 @@ final class FindBarView: NSVisualEffectView, NSSearchFieldDelegate {
     /// `index` is 0-based, or -1 when nothing is highlighted.
     func showResults(total: Int, index: Int, scanning: Bool) {
         let hasQuery = !field.stringValue.isEmpty
+        // A count is a measured readout, so it gets tabular mono digits; words stay
+        // in the system font.
+        countLabel.font = hasQuery && total > 0 ? Self.readoutFont : Self.textFont
         if !hasQuery {
             countLabel.stringValue = ""
             countLabel.textColor = .secondaryLabelColor

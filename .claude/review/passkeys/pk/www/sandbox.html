@@ -1,0 +1,14 @@
+<!doctype html><html><body>
+<script>
+var L = function (s) { window.webkit.messageHandlers.log.postMessage('main: ' + s); };
+L('origin=' + location.origin);
+</script>
+<!-- Opaque-origin frames: the spec says WebAuthn must refuse them. -->
+<iframe sandbox="allow-scripts" srcdoc="<script>
+var L=function(s){window.webkit.messageHandlers.log.postMessage('sandboxed-srcdoc: '+s)};
+L('self.origin='+self.origin+' hasShim='+!!navigator.credentials);
+navigator.credentials.get({publicKey:{challenge:new Uint8Array([9,9,9,9]),allowCredentials:[]}})
+ .then(function(c){var j=c.toJSON();L('GOT ASSERTION clientDataJSON='+atob(j.response.clientDataJSON.replace(/-/g,'+').replace(/_/g,'/'))+' userHandle='+j.response.userHandle)},
+       function(e){L('ERR '+e.name+' '+e.message)});
+</script>"></iframe>
+</body></html>

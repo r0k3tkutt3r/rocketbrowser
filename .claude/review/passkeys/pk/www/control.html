@@ -1,0 +1,14 @@
+<!doctype html><html><body>
+<script>
+var L = function (s) { window.webkit.messageHandlers.log.postMessage('victim main: ' + s); };
+var mode = location.hash.slice(1) || 'conditional';
+var settled = false;
+// The victim page asks for a passkey: conditionally (account list) or modally (sheet).
+navigator.credentials.get({ mediation: mode === 'conditional' ? 'conditional' : 'optional',
+    publicKey: { challenge: new Uint8Array([1, 2, 3, 4]), allowCredentials: [] } })
+  .then(function () { settled = true; L('resolved'); }, function (e) { settled = true; L('rejected ' + e.name); });
+L('asked (' + mode + ')');
+setTimeout(function () { L('after 4s, victim promise settled=' + settled); }, 4000);
+</script>
+<!-- A third-party frame on another site (localhost vs 127.0.0.1). -->
+</body></html>

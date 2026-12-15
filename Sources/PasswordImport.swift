@@ -10,8 +10,12 @@ enum CSVParser {
         var row: [String] = []
         var field = String.UnicodeScalarView()
         var inQuotes = false
+        // RFC 4180: a quote opens a quoted field only as its first character. Anywhere
+        // else it is literal, so `ab"cd` stays one password instead of swallowing the
+        // rows after it into an endless quoted field.
+        var atFieldStart = true
         var index = 0
-        func endField() { row.append(String(field)); field = String.UnicodeScalarView() }
+        func endField() { row.append(String(field)); field = String.UnicodeScalarView(); atFieldStart = true }
         func endRow() {
             endField()
             if !(row.count == 1 && row[0].isEmpty) { rows.append(row) }
@@ -32,13 +36,15 @@ enum CSVParser {
                 }
             } else {
                 switch scalar {
-                case "\"": inQuotes = true
+                case "\"" where atFieldStart: inQuotes = true; atFieldStart = false
                 case ",": endField()
-                case "\r":
-                    if index + 1 < scalars.count, scalars[index + 1] == "\n" { index += 1 }
+                // Only CRLF and LF end a row. A lone CR is kept as text: as a row end it
+                // cut a password in two and imported the first half without a word.
+                case "\r" where index + 1 < scalars.count && scalars[index + 1] == "\n":
+                    index += 1
                     endRow()
                 case "\n": endRow()
-                default: field.append(scalar)
+                default: field.append(scalar); atFieldStart = false
                 }
             }
             index += 1
@@ -98,14 +104,16 @@ enum PasswordImport {
                 let text = row[column].trimmingCharacters(in: .whitespacesAndNewlines)
                 return text.isEmpty ? nil : text
             }
-            guard passwordColumn < row.count, !row[passwordColumn].isEmpty else { unreadable += 1; continue }
-            let rawURL = value("url")
+            guard passwordColumn < row.count,
+                  !row[passwordColumn].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { unreadable += 1; continue }
+            let rawURL = value("url").map { undefused($0) }
             guard let (host, url) = site(from: rawURL, title: value("title")) else { unreadable += 1; continue }
             credentials.append(ImportedCredential(
                 host: host, url: url,
-                username: value("username") ?? "",
+                username: value("username").map { undefused($0, usernameColumn: true) } ?? "",
                 password: row[passwordColumn],
-                title: value("title"), notes: value("notes"), otpAuth: value("otpauth")))
+                title: value("title").map { undefused($0) }, notes: value("notes").map { undefused($0) },
+                otpAuth: value("otpauth").map { undefused($0) }))
         }
         return ImportResult(credentials: credentials, unreadableRows: unreadable)
     }
@@ -117,48 +125,67 @@ enum PasswordImport {
         if candidate.isEmpty, let title, title.contains("."), !title.contains(" ") { candidate = title }
         guard !candidate.isEmpty else { return nil }
         if !candidate.contains("://") { candidate = "https://" + candidate }
-        guard let url = URL(string: candidate), let host = SiteMatcher.host(from: url) else { return nil }
-        return (host, candidate)
+        // The URL is stored and later opened from the manager, so it is rebuilt rather
+        // than kept as written: web schemes only (`javascript://example.com/...` has a
+        // host too), and no `user@` part, which makes `https://bank.com@evil.io/`
+        // read as the bank while it opens evil.io.
+        guard var parts = URLComponents(string: candidate),
+              let scheme = parts.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
+        parts.user = nil
+        parts.password = nil
+        guard let url = parts.url, let host = SiteMatcher.host(from: url) else { return nil }
+        return (host, url.absoluteString)
     }
 
     struct MergePlan {
         var additions: [ImportedCredential] = []
         var updates: [(entry: PasswordEntry, credential: ImportedCredential)] = []
         var skipped = 0
+        /// Additions that are a second, different password for an account already
+        /// saved or already in the file. Kept as their own entries rather than
+        /// overwriting, because an import cannot tell which one is current.
+        var keptSeparately = 0
     }
 
-    /// Same site + username + password → skipped; same site + username, new password →
-    /// update; anything else → add. Repeats inside the file collapse the same way.
+    /// Nothing is dropped. An exact repeat (same site, username and password) is
+    /// skipped. The first different password for a saved account updates it, and the
+    /// apply step keeps the old one in the notes. Any further different password for
+    /// the same account, in the file or against what is saved, becomes its own entry.
+    /// File order never decides which password survives.
     static func merge(_ credentials: [ImportedCredential], into existing: [PasswordEntry],
                       passwordFor: (UUID) -> String?) -> MergePlan {
         var plan = MergePlan()
-        var seen: [String: Int] = [:]           // key → index into plan.additions
+        var known: [String: Set<String>] = [:]   // account key → passwords already handled
         var updated: Set<UUID> = []
         for credential in credentials {
             let key = "\(SiteMatcher.displayHost(credential.host))\u{0}\(credential.username)"
-            if let match = existing.first(where: {
+            let match = existing.first(where: {
                 SiteMatcher.isExact(entryHost: $0.host, pageHost: credential.host) && $0.username == credential.username
-            }) {
-                if passwordFor(match.id) == credential.password || updated.contains(match.id) {
-                    plan.skipped += 1
-                } else {
-                    plan.updates.append((match, credential))
-                    updated.insert(match.id)
-                }
+            })
+            if known[key] == nil, let match, let saved = passwordFor(match.id) { known[key] = [saved] }
+            if known[key]?.contains(credential.password) == true {
+                plan.skipped += 1
                 continue
             }
-            if let position = seen[key] {
-                if plan.additions[position].password == credential.password {
-                    plan.skipped += 1
-                } else {
-                    plan.additions[position] = credential
-                }
-                continue
+            let isFirstForAccount = known[key] == nil
+            known[key, default: []].insert(credential.password)
+            if let match, !updated.contains(match.id) {
+                plan.updates.append((match, credential))
+                updated.insert(match.id)
+            } else {
+                plan.additions.append(credential)
+                if !isFirstForAccount { plan.keptSeparately += 1 }
             }
-            seen[key] = plan.additions.count
-            plan.additions.append(credential)
         }
         return plan
+    }
+
+    /// Export puts a `'` in front of text a spreadsheet would run as a formula
+    /// (`PasswordExport.defuse`); this takes it off again so the round trip is exact.
+    static func undefused(_ text: String, usernameColumn: Bool = false) -> String {
+        guard text.hasPrefix("'"), let next = text.dropFirst().first else { return text }
+        let formulaStarts: String = usernameColumn ? "=" : "=+-@\t\r"
+        return formulaStarts.contains(next) ? String(text.dropFirst()) : text
     }
 }
 
@@ -172,12 +199,15 @@ enum PasswordExport {
             let secret = secrets[entry.id]
             // Only the descriptive columns are defused: a spreadsheet treats a leading
             // =, +, - or @ as a formula, and a title or note can come from a site or an
-            // imported file. Usernames and passwords are left byte-exact, because a
-            // credential that survives the round trip matters more than a spreadsheet
-            // someone opened this file in by mistake.
+            // imported file. Passwords are left byte-exact, because a credential that
+            // survives the round trip matters more than a spreadsheet someone opened
+            // this file in by mistake. Usernames are too, except for a leading `=`:
+            // `@alice` and `-bob` are real names, but a page chooses the username the
+            // save bubble records, and one starting with `=` is a formula, not a person.
+            let username = entry.username.hasPrefix("=") ? "'" + entry.username : entry.username
             let fields = [defuse(entry.title ?? SiteMatcher.displayHost(entry.host)),
                           defuse(entry.url ?? "https://\(entry.host)"),
-                          entry.username,
+                          username,
                           secret?.password ?? "",
                           defuse(secret?.notes ?? ""),
                           defuse(secret?.otpAuth ?? "")]
@@ -193,7 +223,10 @@ enum PasswordExport {
     }
 
     static func escape(_ field: String) -> String {
-        guard field.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else { return field }
+        // Scalars, not Characters: "\r\n" is a single Character equal to neither "\r"
+        // nor "\n", so a note with a Windows line break went out unquoted and split
+        // into two rows on the way back in.
+        guard field.unicodeScalars.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else { return field }
         return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }

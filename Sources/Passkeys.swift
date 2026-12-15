@@ -241,7 +241,11 @@ final class PasskeyController {
 
     func handle(_ body: [String: Any], frame: WKFrameInfo, reply: @escaping Reply) {
         let action = body["action"] as? String
-        let requestID = body["requestID"] as? String ?? ""
+        // Request ids are a per-page counter, so any frame could name "1". Scoping them
+        // to the sender's origin means only the origin that made a request can cancel
+        // it; a third-party frame's cancel names a request that does not exist.
+        let sender = frame.securityOrigin
+        let requestID = "\(sender.protocol)://\(sender.host):\(sender.port)#\(body["requestID"] as? String ?? "")"
         if action == "cancel" {
             cancel(requestID: requestID)
             reply(nil, nil)
